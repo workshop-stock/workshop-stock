@@ -296,6 +296,7 @@ tr:hover td{background:#f9fafb}
   <div class="tab" onclick="go('checkout')">Check Out</div>
   <div class="tab" onclick="go('search')">Search Parts</div>
   <div class="tab" onclick="go('stocklevels')">Stock Levels</div>
+  <div class="tab" onclick="go('locations')">📍 Locations</div>
   <div class="tab" onclick="go('addpart')">Add Part</div>
   <div class="tab" onclick="go('bom')">BOM Builder</div>
   <div class="tab" onclick="go('delivery')">BOM Delivery</div>
@@ -328,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 156 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 157 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -618,6 +619,14 @@ tr:hover td{background:#f9fafb}
 </div>
 
 <!-- STOCK LEVELS -->
+<div class="panel" id="panel-locations">
+  <div class="card">
+    <div class="sec">📍 Look up a location</div>
+    <p style="font-size:13px;color:#6b7280;margin-bottom:10px">Type a cabinet, shelf or box (e.g. <strong>CB06 shelf 4</strong>) to see everything stored there. You can also do a stock take on it.</p>
+    <div style="display:flex;gap:8px;margin-bottom:12px"><input id="loc-q" placeholder="e.g. CB06 shelf 4" oninput="_locGroup='';renderLocations()" style="flex:1"><button onclick="document.getElementById('loc-q').value='';_locGroup='';_stMode=false;renderLocations()" style="font-size:12px">Clear</button></div>
+    <div id="loc-results"></div>
+  </div>
+</div>
 <div class="panel" id="panel-stocklevels">
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px">
@@ -1528,7 +1537,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=156; // bump this with every deploy — version.json must be updated to match
+const APP_REV=157; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -2315,6 +2324,7 @@ function go(t){
   if(t==='history'){renderHist();populateBrandDropdowns();}
   if(t==='search'){doSearch();populateBrandDropdowns();}
   if(t==='stocklevels'){renderSL();populateBrandDropdowns();}
+  if(t==='locations')renderLocations();
   if(t==='settings')renderSettings();
   if(t==='checkout'){renderCOBrowse();populateBrandDropdowns();}
   if(t==='checkin'){renderCIBrowse();populateBrandDropdowns();}
@@ -5658,6 +5668,7 @@ async function confirmDelivery(){
   if(!chk.length){toast('Tick at least one pending item first','err');return;}
   pushUndo();
   if(!db.allocations)db.allocations=[];
+  const receiptLines=[];
   for(const item of chk){
     const qty=item.receiving||0;
     if(qty<=0){toast(`Set a received quantity > 0 for ${item.name}`,'err');return;}
@@ -5707,15 +5718,20 @@ async function confirmDelivery(){
     item.stockQty=(item.stockQty||0)+forStock;
     item.projectQty=(item.projectQty||0)+forProject;
 
+    receiptLines.push({code:catPart.code,name:item.name,qty,toStock:forStock,toProject:forProject,loc:[item.loc,item.loc2,item.loc3,item.locCustom].filter(Boolean).join(' › ')});
     item.alreadyReceived=(item.alreadyReceived||0)+qty;
     item.checked=false;
     item.receiving=Math.max(0,item.expected-item.alreadyReceived);
     item.forProject=undefined;
     if(item.alreadyReceived>=item.expected)item.done=true;
   }
+  if(receiptLines.length){
+    if(!activeDel.receipts)activeDel.receipts=[];
+    activeDel.receipts.push({ts:nowDT(),by:currentUser?currentUser.name:'Unknown',lines:receiptLines});
+  }
   const allDone=activeDel.items.every(i=>i.done);
   if(allDone){
-    activeDel.status='complete';
+    activeDel.status='complete';activeDel.completedAt=nowDT();
     document.getElementById('del-active').style.display='none';
     toast(`All items received — delivery complete for "${activeDel.bomName}"`);
   }else{
@@ -5818,6 +5834,28 @@ function renderOutstandingItemsList(){
   <div style="margin-top:10px;font-size:12px;color:#6b7280">${rows.length} outstanding line${rows.length!==1?'s':''}${sup?` from ${sup}`:''} · ${rows.reduce((s,r)=>s+r.outstanding,0)} units total</div>`;
 }
 
+function _delLogHtml(d){
+  let rec=d.receipts||[];
+  let note='';
+  if(!rec.length){
+    // older deliveries (before receipts were logged): rebuild from the stock history
+    const tag='Delivery: '+d.bomName;
+    const hs=(db.hist||[]).filter(h=>h.type==='IN'&&(h.ref||'').startsWith(tag)&&(!d.po||(h.ref||'').includes('PO:'+d.po)));
+    const byTs={};
+    hs.forEach(h=>{(byTs[h.ts+'|'+h.user]=byTs[h.ts+'|'+h.user]||{ts:h.ts,by:h.user,lines:[]}).lines.push({code:h.code,name:h.name,qty:h.qty,toStock:0,toProject:0,loc:'',plain:true});});
+    rec=Object.values(byTs);
+    if(rec.length)note=' <span style="font-weight:400;color:#9ca3af">(rebuilt from stock history)</span>';
+  }
+  if(!rec.length)return'';
+  const total=rec.reduce((s,r)=>s+r.lines.reduce((a,l)=>a+(l.qty||0),0),0);
+  return`<details style="margin:10px 0 4px" ${d.status==='complete'?'open':''}>
+    <summary style="font-size:12px;font-weight:600;color:#1e3a5f;cursor:pointer;padding:4px 0">📜 Delivery log — ${rec.length} check-in${rec.length!==1?'s':''}, ${total} unit${total!==1?'s':''} received${note}${d.completedAt?' · completed '+d.completedAt:''}</summary>
+    ${rec.map(r=>`<div style="border:1px solid #e5e7eb;border-radius:8px;margin-top:6px;overflow:hidden">
+      <div style="background:#f0f9ff;padding:5px 10px;font-size:12px;font-weight:600;color:#1e40af">${r.ts} · ${r.by}</div>
+      ${r.lines.map(l=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 10px;font-size:12px;border-top:1px solid #f3f4f6"><span>${l.name} <span style="color:#9ca3af;font-family:monospace">${l.code}</span></span><span style="white-space:nowrap"><strong>${l.qty}</strong>${l.plain?'':` <span style="color:#6b7280">(${l.toStock} stock${l.toProject?', '+l.toProject+' project':''}${l.loc?' → '+l.loc:''})</span>`}</span></div>`).join('')}
+    </div>`).join('')}
+  </details>`;
+}
 function renderDelHist(){
   const el=document.getElementById('del-hist');
   const q=((document.getElementById('del-search')||{value:''}).value||'').toLowerCase();
@@ -5969,6 +6007,7 @@ function renderDelHist(){
           </div>
         </details>`:''}
 
+        ${_delLogHtml(d)}
         <div style="font-size:11px;color:#9ca3af;margin-top:8px">
           Created ${d.created}
           ${d.confirmed?' · Last check-in: '+d.confirmed:''}
@@ -8106,6 +8145,107 @@ function qtCreateNewPart(){
   startAddPartFor('qt',{code:(document.getElementById('qtb-new-code').value||'').trim(),name:(document.getElementById('qtb-new-name').value||'').trim(),qty:parseInt(document.getElementById('qtb-new-qty').value)||1},[]);
   ['qtb-new-code','qtb-new-name'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('qtb-new-qty').value=1;
+}
+
+// ─── LOCATIONS: look up a shelf / box and see (or stock-take) everything on it ───
+let _locGroup='',_stMode=false,_locShown=[];
+const _LOC_SYN={self:'shelf',selves:'shelves',shelves:'shelf',shelfs:'shelf',cab:'cabinet',cb:'cb'};
+function _locWords(p){
+  const out=[];
+  [p.loc,p.loc2,p.loc3,p.locCustom].filter(Boolean).forEach(f=>{
+    out.push(normalise(f));
+    String(f).split(/[\s›>,\/]+/).forEach(w=>{const n=normalise(w);if(n)out.push(n);});
+  });
+  return out;
+}
+function _locMatch(p,tokens){
+  const words=_locWords(p);
+  return tokens.every(t=>{
+    const alt=[t,_LOC_SYN[t]].filter(Boolean);
+    return alt.some(a=>words.some(w=>w===a||(a.length>=3&&!/^\d+$/.test(a)&&w.startsWith(a))));
+  });
+}
+function _locKey(p){return[p.loc,p.loc2].filter(Boolean).join(' › ')||'(no location set)';}
+function setLocQuery(v){document.getElementById('loc-q').value=v;_locGroup='';renderLocations();}
+function setLocGroup(g){_locGroup=_locGroup===g?'':g;renderLocations();}
+function toggleStockTake(){_stMode=!_stMode;renderLocations();}
+function renderLocations(){
+  const el=document.getElementById('loc-results');if(!el)return;
+  const q=(document.getElementById('loc-q').value||'').trim().toLowerCase();
+  const tokens=q.split(/\s+/).map(normalise).filter(Boolean);
+  const all=Object.values(db.parts);
+  if(!tokens.length){
+    const byArea={};
+    all.forEach(p=>{const a=p.loc||'(no location set)';byArea[a]=(byArea[a]||0)+1;});
+    const areas=Object.entries(byArea).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
+    el.innerHTML=`<div style="font-size:13px;color:#6b7280;margin-bottom:8px">Type a location above (e.g. <strong>CB06 shelf 4</strong>) or pick one:</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">${areas.map(([a,n])=>`<button onclick="setLocQuery('${a.replace(/'/g,"\\'")}')" style="font-size:12px;padding:4px 10px">${a} <span style="color:#9ca3af">(${n})</span></button>`).join('')}</div>`;
+    _locShown=[];return;
+  }
+  const matches=all.filter(p=>_locMatch(p,tokens));
+  const groups={};
+  matches.forEach(p=>{const k=_locKey(p);groups[k]=(groups[k]||0)+1;});
+  if(_locGroup&&!groups[_locGroup])_locGroup='';
+  const shown=matches.filter(p=>!_locGroup||_locKey(p)===_locGroup).sort((a,b)=>formatLoc(a).localeCompare(formatLoc(b),undefined,{numeric:true})||a.name.localeCompare(b.name));
+  _locShown=shown;
+  if(!matches.length){el.innerHTML=`<div style="color:#9ca3af;padding:14px">Nothing found at "${q}". Try fewer words (e.g. <em>cb06</em>), or check the spelling of the shelf.</div>`;return;}
+  const units=shown.filter(isTracked).reduce((s,p)=>s+(p.qty||0),0);
+  const untracked=shown.filter(p=>!isTracked(p)).length;
+  const chips=Object.entries(groups).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true})).map(([g,n])=>{
+    const on=_locGroup===g;
+    return`<button onclick="setLocGroup(this.dataset.g)" data-g="${g.replace(/"/g,'&quot;')}" style="font-size:12px;padding:4px 10px;${on?'background:#1e3a5f;color:#fff;border-color:#1e3a5f':''}">${g} <span style="opacity:.7">(${n})</span></button>`;}).join('');
+  el.innerHTML=`
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px">
+      <div style="font-size:13px"><strong>${shown.length}</strong> part${shown.length!==1?'s':''} · <strong>${units}</strong> unit${units!==1?'s':''} counted in stock${untracked?` · ${untracked} reorder-flag only`:''}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button onclick="toggleStockTake()" style="font-size:12px;${_stMode?'background:#92400e;color:#fff;border-color:#92400e':'background:#fffbeb;color:#92400e;border-color:#fcd34d'};font-weight:700">${_stMode?'✕ Exit stock take':'📋 Stock take this location'}</button>
+        ${_stMode?`<button onclick="stFillAll()" style="font-size:12px">✓ All correct</button><button onclick="applyStockTake()" class="btn-green" style="font-size:12px;font-weight:700">Apply counts</button>`:''}
+      </div>
+    </div>
+    ${_stMode?'<div style="font-size:12px;color:#92400e;margin-bottom:8px">Type the number you actually count for each part. Leave a box empty to skip that part. Nothing changes until you press <strong>Apply counts</strong>.</div>':''}
+    <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+      <thead><tr style="text-align:left;font-size:11px;color:#6b7280"><th style="padding:6px 8px">Part</th><th style="padding:6px 8px">Location</th><th style="padding:6px 8px;text-align:center">In stock</th>${_stMode?'<th style="padding:6px 8px;text-align:center">Counted</th><th style="padding:6px 8px;text-align:center">Diff</th>':'<th></th>'}<th style="padding:6px 8px">Last counted</th></tr></thead>
+      <tbody>${shown.map((p,i)=>`<tr style="border-top:1px solid #f3f4f6">
+        <td style="padding:6px 8px"><div style="display:flex;gap:8px;align-items:center">${partImgHtml(p,32)}<div><div style="font-weight:600;font-size:13px">${p.name}</div><div style="font-size:11px;color:#9ca3af">${p.code}${p.mfrno?' · '+p.mfrno:''}</div></div></div></td>
+        <td style="padding:6px 8px;font-size:12px">${formatLoc(p)||'—'}</td>
+        <td style="padding:6px 8px;text-align:center;font-weight:700">${isTracked(p)?p.qty:'<span style="font-size:11px;color:#9ca3af;font-weight:400">flag only</span>'}</td>
+        ${_stMode?(isTracked(p)?`<td style="padding:6px 8px;text-align:center"><input type="number" min="0" id="st-${i}" oninput="stDiff(${i})" style="width:70px;font-size:13px;text-align:center"></td><td id="st-d-${i}" style="padding:6px 8px;text-align:center;font-weight:700"></td>`:'<td></td><td></td>'):`<td style="padding:6px 8px"><button onclick="openEditPart('${p.code.replace(/'/g,"\\'")}')" class="btn-blue" style="font-size:11px;padding:3px 8px">Edit</button></td>`}
+        <td style="padding:6px 8px;font-size:11px;color:#9ca3af">${p.lastCounted||'never'}</td>
+      </tr>`).join('')}</tbody></table></div>`;
+}
+function stDiff(i){
+  const p=_locShown[i],inp=document.getElementById('st-'+i),d=document.getElementById('st-d-'+i);
+  if(!p||!inp||!d)return;
+  if(inp.value===''){d.textContent='';return;}
+  const diff=(parseInt(inp.value)||0)-p.qty;
+  d.textContent=diff===0?'✓':(diff>0?'+':'')+diff;
+  d.style.color=diff===0?'#166534':'#991b1b';
+}
+function stFillAll(){_locShown.forEach((p,i)=>{const inp=document.getElementById('st-'+i);if(inp&&isTracked(p)){inp.value=p.qty;stDiff(i);}});}
+async function applyStockTake(){
+  const changes=[],ok=[];
+  _locShown.forEach((p,i)=>{
+    const inp=document.getElementById('st-'+i);
+    if(!inp||inp.value==='')return;
+    const n=Math.max(0,parseInt(inp.value)||0);
+    if(n!==p.qty)changes.push({p,n});else ok.push(p);
+  });
+  if(!changes.length&&!ok.length){toast('Enter at least one counted quantity first','err');return;}
+  const label=_locGroup||(document.getElementById('loc-q').value||'').trim();
+  const msg=`Apply stock take for "${label}"?\n\n${ok.length+changes.length} part(s) counted, ${changes.length} will change:\n`+changes.slice(0,15).map(c=>`• ${c.p.name}: ${c.p.qty} → ${c.n}`).join('\n')+(changes.length>15?`\n…and ${changes.length-15} more`:'');
+  if(!confirm(msg))return;
+  pushUndo();
+  const today=nowD();
+  ok.forEach(p=>{p.lastCounted=today;});
+  changes.forEach(({p,n})=>{
+    addHist('ADJ',p.name,p.code,n-p.qty,`Stock take: ${label} (was ${p.qty}, counted ${n})`);
+    p.qty=n;p.lastCounted=today;
+  });
+  addEventHist('STOCKTAKE',`Stock take: ${label}`,`${ok.length+changes.length} parts counted · ${changes.length} adjusted`);
+  await saveDBNow();
+  _stMode=false;renderLocations();renderDash();
+  toast(`✓ Stock take saved — ${changes.length} adjusted, ${ok.length} confirmed correct`);
 }
 
 async function updateQuoteCoField(qtId,coIdx,field,val){
