@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 157 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 158 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1537,7 +1537,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=157; // bump this with every deploy — version.json must be updated to match
+const APP_REV=158; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -8203,14 +8203,15 @@ function renderLocations(){
         ${_stMode?`<button onclick="stFillAll()" style="font-size:12px">✓ All correct</button><button onclick="applyStockTake()" class="btn-green" style="font-size:12px;font-weight:700">Apply counts</button>`:''}
       </div>
     </div>
+    ${_stMode?'':`<div id="loc-bulk" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:8px 12px"><span id="loc-sel-n" style="font-size:13px;font-weight:600;color:#1e40af"></span><button onclick="openLocMove()" class="btn-blue" style="font-size:12px;font-weight:700">📦 Move to a new location…</button></div>`}
     ${_stMode?'<div style="font-size:12px;color:#92400e;margin-bottom:8px">Type the number you actually count for each part. Leave a box empty to skip that part. Nothing changes until you press <strong>Apply counts</strong>.</div>':''}
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
-      <thead><tr style="text-align:left;font-size:11px;color:#6b7280"><th style="padding:6px 8px">Part</th><th style="padding:6px 8px">Location</th><th style="padding:6px 8px;text-align:center">In stock</th>${_stMode?'<th style="padding:6px 8px;text-align:center">Counted</th><th style="padding:6px 8px;text-align:center">Diff</th>':'<th></th>'}<th style="padding:6px 8px">Last counted</th></tr></thead>
+      <thead><tr style="text-align:left;font-size:11px;color:#6b7280">${_stMode?'':'<th style="padding:6px 8px;width:28px"><input type="checkbox" id="loc-ck-all" onchange="locSelAll(this.checked)" title="Select all"></th>'}<th style="padding:6px 8px">Part</th><th style="padding:6px 8px">Location</th><th style="padding:6px 8px;text-align:center">In stock</th>${_stMode?'<th style="padding:6px 8px;text-align:center">Counted</th><th style="padding:6px 8px;text-align:center">Diff</th>':'<th></th>'}<th style="padding:6px 8px">Last counted</th></tr></thead>
       <tbody>${shown.map((p,i)=>`<tr style="border-top:1px solid #f3f4f6">
-        <td style="padding:6px 8px"><div style="display:flex;gap:8px;align-items:center">${partImgHtml(p,32)}<div><div style="font-weight:600;font-size:13px">${p.name}</div><div style="font-size:11px;color:#9ca3af">${p.code}${p.mfrno?' · '+p.mfrno:''}</div></div></div></td>
+        ${_stMode?'':`<td style="padding:6px 8px"><input type="checkbox" class="loc-ck" data-i="${i}" onchange="updLocSel()"></td>`}<td style="padding:6px 8px"><div style="display:flex;gap:8px;align-items:center">${partImgHtml(p,32)}<div><div style="font-weight:600;font-size:13px">${p.name}</div><div style="font-size:11px;color:#9ca3af">${p.code}${p.mfrno?' · '+p.mfrno:''}</div></div></div></td>
         <td style="padding:6px 8px;font-size:12px">${formatLoc(p)||'—'}</td>
         <td style="padding:6px 8px;text-align:center;font-weight:700">${isTracked(p)?p.qty:'<span style="font-size:11px;color:#9ca3af;font-weight:400">flag only</span>'}</td>
-        ${_stMode?(isTracked(p)?`<td style="padding:6px 8px;text-align:center"><input type="number" min="0" id="st-${i}" oninput="stDiff(${i})" style="width:70px;font-size:13px;text-align:center"></td><td id="st-d-${i}" style="padding:6px 8px;text-align:center;font-weight:700"></td>`:'<td></td><td></td>'):`<td style="padding:6px 8px"><button onclick="openEditPart('${p.code.replace(/'/g,"\\'")}')" class="btn-blue" style="font-size:11px;padding:3px 8px">Edit</button></td>`}
+        ${_stMode?(isTracked(p)?`<td style="padding:6px 8px;text-align:center"><input type="number" min="0" id="st-${i}" oninput="stDiff(${i})" style="width:70px;font-size:13px;text-align:center"></td><td id="st-d-${i}" style="padding:6px 8px;text-align:center;font-weight:700"></td>`:'<td></td><td></td>'):`<td style="padding:6px 8px;white-space:nowrap"><button onclick="locCheckout(${i})" class="btn-green" style="font-size:11px;padding:3px 8px">Check out</button> <button onclick="openEditPart(_locShown[${i}].code)" class="btn-blue" style="font-size:11px;padding:3px 8px">Edit</button></td>`}
         <td style="padding:6px 8px;font-size:11px;color:#9ca3af">${p.lastCounted||'never'}</td>
       </tr>`).join('')}</tbody></table></div>`;
 }
@@ -8248,6 +8249,59 @@ async function applyStockTake(){
   toast(`✓ Stock take saved — ${changes.length} adjusted, ${ok.length} confirmed correct`);
 }
 
+function locCheckout(i){
+  const p=_locShown[i];if(!p)return;
+  go('checkout');
+  const inp=document.getElementById('co-scan');
+  if(inp){inp.value=p.code;coLook();}
+}
+function _locSelected(){return[...document.querySelectorAll('.loc-ck:checked')].map(c=>_locShown[+c.dataset.i]).filter(Boolean);}
+function locSelAll(on){document.querySelectorAll('.loc-ck').forEach(c=>c.checked=on);updLocSel();}
+function updLocSel(){
+  const n=_locSelected().length,bar=document.getElementById('loc-bulk');
+  if(!bar)return;
+  bar.style.display=n?'flex':'none';
+  document.getElementById('loc-sel-n').textContent=n+' part'+(n!==1?'s':'')+' selected';
+  const all=document.getElementById('loc-ck-all');
+  if(all)all.checked=n>0&&n===document.querySelectorAll('.loc-ck').length;
+}
+function openLocMove(){
+  const sel=_locSelected();if(!sel.length)return;
+  let m=document.getElementById('loc-move-modal');
+  if(!m){m=document.createElement('div');m.id='loc-move-modal';m.className='imp-overlay';document.body.appendChild(m);}
+  const keep=h=>h.replace(/<option value="">[^<]*<\/option>/,'<option value="">— keep as it is —</option>');
+  m.innerHTML=`<div class="imp-box" style="max-width:520px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><h2>📦 Move ${sel.length} part${sel.length!==1?'s':''} to a new location</h2>
+      <button onclick="closeLocMove()" style="font-size:18px;border:none;background:none;cursor:pointer;color:#6b7280;padding:0 4px">&times;</button></div>
+    <p>Pick the new location. Anything you leave on "keep as it is" stays the same on each part.</p>
+    <div style="display:grid;gap:8px;margin:10px 0">
+      <select id="lm-loc">${keep(areaOpts(''))}</select>
+      <select id="lm-loc2">${keep(sectionOpts(''))}</select>
+      <select id="lm-loc3">${keep(containerOpts(''))}</select>
+    </div>
+    <label style="font-size:12px;display:flex;gap:6px;align-items:center;margin-bottom:10px"><input type="checkbox" id="lm-clear3"> Clear the bin / box (3rd level) on these parts</label>
+    <div style="max-height:130px;overflow:auto;font-size:12px;color:#6b7280;border:1px solid #e5e7eb;border-radius:8px;padding:6px 10px;margin-bottom:12px">${sel.map(p=>p.name+' <span style="color:#9ca3af">('+(formatLoc(p)||'no location')+')</span>').join('<br>')}</div>
+    <div style="display:flex;gap:8px"><button onclick="applyLocMove()" class="btn-green" style="flex:1;font-weight:700;padding:10px">✓ Move parts</button><button onclick="closeLocMove()">Cancel</button></div>
+  </div>`;
+  m.classList.add('open');
+}
+function closeLocMove(){const m=document.getElementById('loc-move-modal');if(m)m.classList.remove('open');}
+async function applyLocMove(){
+  const sel=_locSelected();
+  const l1=document.getElementById('lm-loc').value,l2=document.getElementById('lm-loc2').value,l3=document.getElementById('lm-loc3').value,clr=document.getElementById('lm-clear3').checked;
+  if(!l1&&!l2&&!l3&&!clr){toast('Pick at least one new location first','err');return;}
+  pushUndo();
+  sel.forEach(p=>{
+    const before=formatLoc(p)||'no location';
+    if(l1)p.loc=l1;if(l2)p.loc2=l2;if(l3)p.loc3=l3;else if(clr)p.loc3='';
+    addHist('ADJ',p.name,p.code,0,`Relocated: ${before} → ${formatLoc(p)||'no location'}`);
+  });
+  const dest=[l1,l2,l3].filter(Boolean).join(' › ')||'cleared bin/box';
+  addEventHist('RELOCATE',`Moved ${sel.length} part${sel.length!==1?'s':''} to ${dest}`,sel.slice(0,10).map(p=>p.name).join(', ')+(sel.length>10?'…':''));
+  await saveDBNow();
+  closeLocMove();renderLocations();
+  toast(`✓ ${sel.length} part${sel.length!==1?'s':''} moved to ${dest}`);
+}
 async function updateQuoteCoField(qtId,coIdx,field,val){
   const co=db.quotes[qtId].companies[coIdx];
   if(!co)return;
