@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 158 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 159 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1537,7 +1537,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=158; // bump this with every deploy — version.json must be updated to match
+const APP_REV=159; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -8203,7 +8203,7 @@ function renderLocations(){
         ${_stMode?`<button onclick="stFillAll()" style="font-size:12px">✓ All correct</button><button onclick="applyStockTake()" class="btn-green" style="font-size:12px;font-weight:700">Apply counts</button>`:''}
       </div>
     </div>
-    ${_stMode?'':`<div id="loc-bulk" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:8px 12px"><span id="loc-sel-n" style="font-size:13px;font-weight:600;color:#1e40af"></span><button onclick="openLocMove()" class="btn-blue" style="font-size:12px;font-weight:700">📦 Move to a new location…</button></div>`}
+    ${_stMode?'':`<div id="loc-bulk" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;background:#eff6ff;border:1px solid #93c5fd;border-radius:8px;padding:8px 12px"><span id="loc-sel-n" style="font-size:13px;font-weight:600;color:#1e40af"></span><button onclick="locCheckoutSelected()" class="btn-green" style="font-size:12px;font-weight:700">🛒 Check out selected (basket)</button><button onclick="openLocMove()" class="btn-blue" style="font-size:12px;font-weight:700">📦 Move to a new location…</button></div>`}
     ${_stMode?'<div style="font-size:12px;color:#92400e;margin-bottom:8px">Type the number you actually count for each part. Leave a box empty to skip that part. Nothing changes until you press <strong>Apply counts</strong>.</div>':''}
     <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
       <thead><tr style="text-align:left;font-size:11px;color:#6b7280">${_stMode?'':'<th style="padding:6px 8px;width:28px"><input type="checkbox" id="loc-ck-all" onchange="locSelAll(this.checked)" title="Select all"></th>'}<th style="padding:6px 8px">Part</th><th style="padding:6px 8px">Location</th><th style="padding:6px 8px;text-align:center">In stock</th>${_stMode?'<th style="padding:6px 8px;text-align:center">Counted</th><th style="padding:6px 8px;text-align:center">Diff</th>':'<th></th>'}<th style="padding:6px 8px">Last counted</th></tr></thead>
@@ -8254,6 +8254,20 @@ function locCheckout(i){
   go('checkout');
   const inp=document.getElementById('co-scan');
   if(inp){inp.value=p.code;coLook();}
+}
+function locCheckoutSelected(){
+  const sel=_locSelected();if(!sel.length)return;
+  const ok=sel.filter(p=>isTracked(p)&&p.qty>0);
+  const skipped=sel.filter(p=>!ok.includes(p));
+  if(!ok.length){toast('None of the selected parts have stock to check out','err');return;}
+  go('checkout');
+  setCOMode('basket');
+  ok.forEach(p=>{
+    const ex=basket.find(b=>b.code===p.code);
+    if(!ex)basket.push({code:p.code,name:p.name,qty:1,loc:p.loc,inStock:p.qty});
+  });
+  renderBasket();
+  toast(`🛒 ${ok.length} part${ok.length!==1?'s':''} in your basket — set the quantities`+(skipped.length?` (${skipped.length} skipped: no stock / reorder-flag only)`:''),'info');
 }
 function _locSelected(){return[...document.querySelectorAll('.loc-ck:checked')].map(c=>_locShown[+c.dataset.i]).filter(Boolean);}
 function locSelAll(on){document.querySelectorAll('.loc-ck').forEach(c=>c.checked=on);updLocSel();}
