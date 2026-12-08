@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 160 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 162 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1538,7 +1538,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=160; // bump this with every deploy — version.json must be updated to match
+const APP_REV=162; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -2106,21 +2106,14 @@ function formatLoc(p){
 }
 
 function masterLocOpts(sel){
-  const s=(v)=>sel===v?' selected':'';
-  const allLocs=new Set([
-    ...DEFAULT_LOC_AREAS,
-    ...(db.locAreas||[]),
-    ...(db.locSections||[]),
-    ...(db.locContainers||[])
-  ]);
-  const hardcoded=new Set([
-    ...Array.from({length:20},(_,i)=>`A${i+1}`),
-    ...Array.from({length:20},(_,i)=>`B${i+1}`),
-    ...Array.from({length:20},(_,i)=>`C${i+1}`),
-    ...Array.from({length:20},(_,i)=>`D${i+1}`),
+  // Every known location (built-in + anything you've added) is sorted into its family and put in
+  // natural order, so CB-01…CB-10, CB-11, CB-12 stay together and a new cabinet slots in after the last one.
+  const BUILTIN=[
+    ...Array.from({length:20},(_,i)=>`A${i+1}`),...Array.from({length:20},(_,i)=>`B${i+1}`),
+    ...Array.from({length:20},(_,i)=>`C${i+1}`),...Array.from({length:20},(_,i)=>`D${i+1}`),
     'H1','H2','H3','H4',
     ...Array.from({length:10},(_,i)=>`CB-${String(i+1).padStart(2,'0')}`),
-    ...['Cabinet Shelf 1','Cabinet Shelf 2','Cabinet Shelf 3','Cabinet Shelf 4','Cabinet Shelf 5'],
+    'Cabinet Shelf 1','Cabinet Shelf 2','Cabinet Shelf 3','Cabinet Shelf 4','Cabinet Shelf 5',
     ...Array.from({length:30},(_,i)=>`Tote ${i+1}`),
     'D11 - Electrical Bay','Mechanical Rack',
     'Lab Shelf N','Lab Shelf O','Lab Shelf P',
@@ -2128,33 +2121,36 @@ function masterLocOpts(sel){
     'Project Shelf 2 — Shelf 1','Project Shelf 2 — Shelf 2','Project Shelf 2 — Shelf 3',
     'Pallet Rack — Level 1','Pallet Rack — Level 2','Pallet Rack — Level 3',
     ...Array.from({length:12},(_,i)=>`Box ${i+1}`),
-    ...['Bin 1','Bin 2','Bin 3','Bin 4','Bin 5','Bin 6'],
-    ...['Tray 1','Tray 2','Tray 3','Bag 1','Bag 2','Bag 3'],
-    ...['Compartment A','Compartment B','Compartment C','Compartment D'],
-    ...['Workbench 1','Workbench 2','Tool Box 1','Tool Box 2'],
-    ...['Wall Storage 1','Wall Storage 2','Workshop Floor','Quarantine','Loose']
-  ]);
-  const custom=[...allLocs].filter(l=>!hardcoded.has(l));
-
-  return`<option value="">— Select location —</option>
-    <optgroup label="Shelf A (A1–A20)">${Array.from({length:20},(_,i)=>`A${i+1}`).map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Shelf B (B1–B20)">${Array.from({length:20},(_,i)=>`B${i+1}`).map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Shelf C (C1–C20)">${Array.from({length:20},(_,i)=>`C${i+1}`).map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Shelf D (D1–D20)">${Array.from({length:20},(_,i)=>`D${i+1}`).map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Shelf H (H1–H4)">${['H1','H2','H3','H4'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Cabinets (CB-01–CB-10)">${Array.from({length:10},(_,i)=>`CB-${String(i+1).padStart(2,'0')}`).map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Cabinet Shelves">${Array.from({length:5},(_,i)=>`Cabinet Shelf ${i+1}`).map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Totes (1–30)">${Array.from({length:30},(_,i)=>`Tote ${i+1}`).map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Storage Bays">${['D11 - Electrical Bay','Mechanical Rack'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Lab Shelves">${['Lab Shelf N','Lab Shelf O','Lab Shelf P'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Project Shelves">${['Project Shelf 1 — Shelf 1','Project Shelf 1 — Shelf 2','Project Shelf 1 — Shelf 3','Project Shelf 2 — Shelf 1','Project Shelf 2 — Shelf 2','Project Shelf 2 — Shelf 3'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Pallet Rack">${['Pallet Rack — Level 1','Pallet Rack — Level 2','Pallet Rack — Level 3'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Boxes">${Array.from({length:12},(_,i)=>`Box ${i+1}`).map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Bins &amp; Trays">${['Bin 1','Bin 2','Bin 3','Bin 4','Bin 5','Bin 6','Tray 1','Tray 2','Tray 3','Bag 1','Bag 2','Bag 3'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Compartments">${['Compartment A','Compartment B','Compartment C','Compartment D'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Workbenches &amp; Tool Boxes">${['Workbench 1','Workbench 2','Tool Box 1','Tool Box 2'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    <optgroup label="Wall &amp; Floor">${['Wall Storage 1','Wall Storage 2','Workshop Floor','Quarantine','Loose'].map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>
-    ${custom.length?`<optgroup label="Custom locations">${custom.map(l=>`<option${s(l)}>${l}</option>`).join('')}</optgroup>`:''}`;
+    'Bin 1','Bin 2','Bin 3','Bin 4','Bin 5','Bin 6','Tray 1','Tray 2','Tray 3','Bag 1','Bag 2','Bag 3',
+    'Compartment A','Compartment B','Compartment C','Compartment D',
+    'Workbench 1','Workbench 2','Tool Box 1','Tool Box 2',
+    'Wall Storage 1','Wall Storage 2','Workshop Floor','Quarantine','Loose'
+  ];
+  const all=new Set([...BUILTIN,...DEFAULT_LOC_AREAS,...(db.locAreas||[]),...(db.locSections||[]),...(db.locContainers||[])].filter(Boolean));
+  const FAMILIES=[
+    ['Shelf A',/^A\d+$/i,1],['Shelf B',/^B\d+$/i,1],['Shelf C',/^C\d+$/i,1],['Shelf D',/^D\d+$/i,1],['Shelf H',/^H\d+$/i,1],
+    ['Cabinets',/^CB[-\s]?\d+$/i,1],['Cabinet Shelves',/^Cabinet Shelf \d+$/i,0],['Totes',/^Tote \d+$/i,1],
+    ['Lab Shelves',/^Lab Shelf/i,0],['Project Shelves',/^Project Shelf/i,0],['Pallet Rack',/^Pallet Rack/i,0],
+    ['Boxes',/^Box \d+$/i,1],['Bins & Trays',/^(Bin|Tray|Bag) \d+$/i,0],['Compartments',/^Compartment/i,0],
+    ['Workbenches & Tool Boxes',/^(Workbench|Tool Box)/i,0],['Wall & Floor',/^(Wall Storage|Workshop Floor|Quarantine|Loose)/i,0],
+    ['Storage Bays',/bay|rack|mechanical|electrical|storage/i,0]
+  ];
+  const buckets=FAMILIES.map(()=>[]),other=[];
+  [...all].forEach(l=>{
+    const i=FAMILIES.findIndex(f=>f[1].test(l));
+    (i<0?other:buckets[i]).push(l);
+  });
+  const key=l=>l.replace(/^CB[-\s]?(\d+)$/i,(m,n)=>'CB'+n.padStart(3,'0')).replace(/^D11 - /,'');
+  const nat=(a,b)=>key(a).localeCompare(key(b),undefined,{numeric:true,sensitivity:'base'});
+  const opt=l=>`<option${sel===l?' selected':''}>${l}</option>`;
+  const grp=(label,items)=>items.length?`<optgroup label="${label.replace(/&/g,'&amp;')}">${items.sort(nat).map(opt).join('')}</optgroup>`:'';
+  return`<option value="">— Select location —</option>`
+    +FAMILIES.map((f,i)=>{
+      const items=buckets[i].sort(nat);
+      const label=f[2]&&items.length>1?`${f[0]} (${items[0]}–${items[items.length-1]})`:f[0];
+      return grp(label,items);
+    }).join('')
+    +grp('Other locations',other);
 }
 function areaOpts(sel){return masterLocOpts(sel);}
 function sectionOpts(sel){return masterLocOpts(sel);}
@@ -2208,7 +2204,10 @@ function populateLocDropdowns(){
       ...(db.locAreas||[]),...(db.locSections||[]),...(db.locContainers||[])
     ];
     const unique=[...new Set(allMasterLocs)];
-    slocEl.innerHTML=`<option value="">All locations</option>`+unique.map(l=>`<option>${l}</option>`).join('');
+    // same natural / grouped order as the location pickers (CB-01 … CB-10, CB-11, CB-12 together)
+    const tmp=document.createElement('select');tmp.innerHTML=masterLocOpts('');
+    const ordered=[...tmp.querySelectorAll('optgroup')].map(g=>`<optgroup label="${g.label.replace(/&/g,'&amp;')}">${[...g.querySelectorAll('option')].map(o=>`<option>${o.value}</option>`).join('')}</optgroup>`).join('');
+    slocEl.innerHTML=`<option value="">All locations</option>`+ordered;
   }
 }
 
@@ -9454,7 +9453,9 @@ function getDefaultSupplier(p){
 }
 function renderLocList(elId,list,type){
   const el=document.getElementById(elId);if(!el)return;
-  el.innerHTML=list.map((l,i)=>`
+  // shown in natural order (CB-09, CB-10, CB-11…) — the index still points at the real stored item
+  const lkey=l=>l.replace(/^CB[-\s]?(\d+)$/i,(m,n)=>'CB'+n.padStart(3,'0')).replace(/^D11 - /,'');
+  el.innerHTML=list.map((l,i)=>({l,i})).sort((a,b)=>lkey(a.l).localeCompare(lkey(b.l),undefined,{numeric:true,sensitivity:'base'})).map(({l,i})=>`
     <div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid #f3f4f6">
       <input value="${l}" style="flex:1;font-size:13px" onchange="editLocItem('${type}',${i},this.value)">
       <button onclick="removeLocItem('${type}',${i})" style="font-size:11px;padding:3px 8px;color:#991b1b;border-color:#fca5a5">✕</button>
