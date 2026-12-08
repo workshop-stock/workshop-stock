@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 162 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 164 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1157,7 +1157,7 @@ tr:hover td{background:#f9fafb}
       </div>
 
       <div style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button onclick="startPdfImport('po')" style="font-size:12px;background:#eff6ff;color:#1e40af;border-color:#93c5fd;font-weight:600">📎 Import supplier PDF (quote / confirmation)</button>
+        <button onclick="startPdfImport('po')" style="font-size:12px;background:#eff6ff;color:#1e40af;border-color:#93c5fd;font-weight:600">📎 Import supplier file (PDF, Excel, CSV, Word…)</button>
         <span style="font-size:11px;color:#9ca3af">Fills quotation number and adds the lines automatically</span>
       </div>
       <div class="sec">Items on this PO (<span id="npo-count">0</span>)</div>
@@ -1191,14 +1191,14 @@ tr:hover td{background:#f9fafb}
 </div>
 
 <!-- CREATE PO MODAL — builds a delivery-tracking record directly from the Order List, no BOM needed -->
-<input type="file" id="pdf-import-input" accept="application/pdf" style="display:none" onchange="pdfImportFileChosen(this)">
+<input type="file" id="pdf-import-input" accept=".pdf,.xlsx,.xls,.xlsm,.ods,.csv,.tsv,.txt,.docx,.html,.htm,.eml,application/pdf" style="display:none" onchange="pdfImportFileChosen(this)">
 <div class="imp-overlay" id="pdf-import-modal">
   <div class="imp-box" style="max-width:720px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <h2>📎 Import from supplier PDF</h2>
+      <h2>📎 Import from supplier file</h2>
       <button onclick="closePdfImport()" style="font-size:18px;border:none;background:none;cursor:pointer;color:#6b7280;padding:0 4px">&times;</button>
     </div>
-    <p>Check what was picked up from the PDF, fix anything that's wrong, then apply. Nothing is changed until you press Apply.</p>
+    <p>Check what was picked up from the file, fix anything that's wrong, then apply. Nothing is changed until you press Apply.</p>
     <div id="pdf-import-body"></div>
     <div style="display:flex;gap:8px;margin-top:14px">
       <button onclick="applyPdfImport()" class="btn-green" style="font-weight:700;flex:1;padding:10px">✓ Apply</button>
@@ -1538,7 +1538,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=162; // bump this with every deploy — version.json must be updated to match
+const APP_REV=164; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -1548,6 +1548,14 @@ let _firebaseReady = false;
 // Checks a tiny version.json file (deployed alongside index.html) every few minutes.
 // If it reports a newer revision than what this tab loaded with, shows a banner telling
 // whoever's using the app that an update is available, with a one-click refresh.
+// location.reload(true) no longer bypasses the browser cache, so the old page kept coming back.
+// Loading the page under a brand-new address forces a fresh copy straight from the server.
+async function hardRefreshApp(){
+  try{if(window.caches){const ks=await caches.keys();await Promise.all(ks.map(k=>caches.delete(k)));}}catch(e){}
+  const u=new URL(location.href);
+  u.searchParams.set('v',Date.now());
+  location.replace(u.toString());
+}
 async function checkForUpdate(){
   try{
     const res=await fetch('version.json?t='+Date.now(),{cache:'no-store'});
@@ -1565,7 +1573,7 @@ function showUpdateBanner(newRev){
   div.style.cssText='position:fixed;top:0;left:0;right:0;z-index:10000;background:#1e3a5f;color:#fff;padding:10px 16px;display:flex;align-items:center;justify-content:center;gap:14px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.2);flex-wrap:wrap';
   div.innerHTML=`
     <span>🔄 A new version is available (Rev ${newRev}) — refresh to get the latest fixes and features.</span>
-    <button onclick="location.reload(true)" style="background:#fff;color:#1e3a5f;border:none;padding:5px 14px;border-radius:6px;font-weight:700;cursor:pointer;font-size:12px">Refresh now</button>
+    <button onclick="hardRefreshApp()" style="background:#fff;color:#1e3a5f;border:none;padding:5px 14px;border-radius:6px;font-weight:700;cursor:pointer;font-size:12px">Refresh now</button>
     <button onclick="document.getElementById('update-banner').remove()" style="background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.3);padding:5px 10px;border-radius:6px;cursor:pointer;font-size:12px">Later</button>
   `;
   document.body.prepend(div);
@@ -7864,7 +7872,7 @@ function renderCoCard(qtId,co){
     <div style="padding:8px 16px 0;display:flex;align-items:center;gap:8px">
       <label style="font-size:11px;color:#6b7280;white-space:nowrap">Their quote #:</label>
       <input value="${co.theirQuoteRef||''}" placeholder="e.g. RS-Q-88213 (once they send it back)" style="font-size:12px;padding:4px 8px;max-width:240px" onchange="updateQuoteCoField('${qtId}',${coIdx},'theirQuoteRef',this.value)">
-      <button onclick="startPdfImport('quote','${qtId}',${coIdx})" style="font-size:12px;padding:4px 10px;background:#eff6ff;color:#1e40af;border-color:#93c5fd;font-weight:600;white-space:nowrap">📎 Import quote PDF</button>
+      <button onclick="startPdfImport('quote','${qtId}',${coIdx})" style="font-size:12px;padding:4px 10px;background:#eff6ff;color:#1e40af;border-color:#93c5fd;font-weight:600;white-space:nowrap">📎 Import quote file</button>
     </div>
     <div class="qt-company-body">
       <div class="qt-line-hdr"><span></span><span>Part</span><span>Qty</span><span>Unit price £</span><span>Total £</span><span>Lead time</span><span>Status</span></div>
@@ -7962,8 +7970,9 @@ function parseSupplierPdf(rows){
     // unmatched rows: only keep if they look like a line (code-ish cell + price)
     let span=[cells];
     const hasPrice=cs=>cs.some(c=>numRe.test(c)&&c.includes('.'));
-    if(!hasPrice(cells)&&rows[i+1])span.push(rows[i+1]);
-    if(!hasPrice(cells)&&!hasPrice(span[span.length-1])&&rows[i+2])span.push(rows[i+2]);
+    // a recognised part whose price sits on the next line(s): look ahead; unknown rows must carry their own price
+    if(part&&!hasPrice(cells)&&rows[i+1])span.push(rows[i+1]);
+    if(part&&!hasPrice(cells)&&!hasPrice(span[span.length-1])&&rows[i+2])span.push(rows[i+2]);
     const all=span.flat();
     const nums=all.filter(c=>c!==codeCell&&numRe.test(c)&&!idx.has(normalise(c)));
     const prices=nums.filter(c=>c.includes('.')).map(toNum);
@@ -7993,16 +8002,77 @@ function startPdfImport(mode,qtId,coIdx){
   _pdfImp={mode,qtId,coIdx};
   document.getElementById('pdf-import-input').click();
 }
+// ── other file types: Excel / CSV / text / HTML / Word / email ──
+function _loadScriptOnce(url,test){
+  if(test())return Promise.resolve();
+  return new Promise((res,rej)=>{
+    const sc=document.createElement('script');sc.src=url;
+    sc.onload=()=>test()?res():rej(new Error('Reader did not start'));
+    sc.onerror=()=>rej(new Error('Could not load file reader — check internet connection'));
+    document.head.appendChild(sc);
+  });
+}
+function _csvRows(text,delim){
+  const rows=[];let row=[],cur='',q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=c;}
+    else if(c==='"')q=true;
+    else if(c===delim){row.push(cur);cur='';}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cur);cur='';rows.push(row);row=[];}
+    else cur+=c;
+  }
+  if(cur!==''||row.length){row.push(cur);rows.push(row);}
+  return rows;
+}
+function _htmlToRows(html){
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  const out=[];
+  doc.querySelectorAll('tr').forEach(tr=>out.push([...tr.children].map(c=>c.textContent.replace(/\s+/g,' ').trim())));
+  const clone=doc.body.cloneNode(true);clone.querySelectorAll('table').forEach(t=>t.remove());
+  (clone.innerText||clone.textContent||'').split(/\n+/).forEach(l=>{l=l.trim();if(l)out.unshift([l]);});
+  return out;
+}
+async function fileToRows(file){
+  const name=file.name.toLowerCase(),ext=(name.match(/\.([a-z0-9]+)$/)||[])[1]||'';
+  let rows;
+  if(ext==='pdf'||file.type==='application/pdf')return pdfToRows(file);
+  if(['xlsx','xls','xlsm','ods'].includes(ext)){
+    await _loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',()=>window.XLSX);
+    const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+    rows=[];
+    wb.SheetNames.forEach(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:false,defval:''}).forEach(r=>rows.push(r.map(c=>String(c).trim()))));
+  }else if(ext==='docx'){
+    await _loadScriptOnce('https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js',()=>window.mammoth);
+    const r=await mammoth.convertToHtml({arrayBuffer:await file.arrayBuffer()});
+    rows=_htmlToRows(r.value);
+  }else if(['html','htm'].includes(ext)){
+    rows=_htmlToRows(await file.text());
+  }else if(['csv','tsv','txt','eml','text','log'].includes(ext)||file.type.startsWith('text/')){
+    let t=await file.text();
+    if(ext==='eml'&&/quoted-printable/i.test(t))t=t.replace(/=\r?\n/g,'').replace(/=([0-9A-F]{2})/gi,(m,h)=>String.fromCharCode(parseInt(h,16)));
+    if(ext==='csv')rows=_csvRows(t,',');
+    else if(ext==='tsv')rows=_csvRows(t,'\t');
+    else rows=t.split(/\r?\n/).map(l=>l.split(/\t|\s{2,}/));
+    rows=rows.map(r=>r.map(c=>c.trim()));
+  }else if(/^image\//.test(file.type)||['png','jpg','jpeg','gif','webp','bmp','heic'].includes(ext)){
+    throw new Error('Pictures can\'t be read yet — use the PDF, Excel or CSV version of the quote');
+  }else if(['doc','msg','ppt','pptx'].includes(ext)){
+    throw new Error('.'+ext+' files can\'t be read — save it as .docx, PDF or Excel first');
+  }else throw new Error('Unsupported file type ".'+ext+'" — use PDF, Excel, CSV, Word (.docx), HTML or text');
+  rows=rows.map(r=>r.filter(c=>c!=='')).filter(r=>r.length);
+  return rows;
+}
 async function pdfImportFileChosen(inp){
   const f=inp.files&&inp.files[0];inp.value='';
   if(!f||!_pdfImp)return;
-  toast('Reading PDF…','info');
+  toast('Reading file…','info');
   try{
-    const rows=await pdfToRows(f);
-    if(!rows.length){toast('No text found in that PDF (scanned image?) — enter prices by hand','err');return;}
+    const rows=await fileToRows(f);
+    if(!rows.length){toast('Nothing readable in that file (scanned image?) — enter prices by hand','err');return;}
     _pdfImp.parsed=parseSupplierPdf(rows);
     renderPdfImport(f.name);
-  }catch(e){toast('PDF import failed: '+e.message,'err');}
+  }catch(e){toast('Import failed: '+e.message,'err');}
 }
 function _pe(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
 function renderPdfImport(fname){
@@ -8047,7 +8117,7 @@ function renderPdfImport(fname){
       </div>`;
     });
     html+='</div>';
-    if(!P.rows.length)html+='<div style="padding:10px;color:#9ca3af;font-size:13px">No part lines recognised in this PDF.</div>';
+    if(!P.rows.length)html+='<div style="padding:10px;color:#9ca3af;font-size:13px">No part lines recognised in this file.</div>';
   }
   body.innerHTML=html;
   document.getElementById('pdf-import-modal').classList.add('open');
