@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 164 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 165 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1538,7 +1538,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=164; // bump this with every deploy — version.json must be updated to match
+const APP_REV=165; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -8265,11 +8265,38 @@ function renderLocations(){
   const tokens=q.split(/\s+/).map(normalise).filter(Boolean);
   const all=Object.values(db.parts);
   if(!tokens.length){
-    const byArea={};
-    all.forEach(p=>{const a=p.loc||'(no location set)';byArea[a]=(byArea[a]||0)+1;});
-    const areas=Object.entries(byArea).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
-    el.innerHTML=`<div style="font-size:13px;color:#6b7280;margin-bottom:8px">Type a location above (e.g. <strong>CB06 shelf 4</strong>) or pick one:</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">${areas.map(([a,n])=>`<button onclick="setLocQuery('${a.replace(/'/g,"\\'")}')" style="font-size:12px;padding:4px 10px">${a} <span style="color:#9ca3af">(${n})</span></button>`).join('')}</div>`;
+    // landing page: places grouped into sections, so Electrical Bay and Mechanical Bay each get their own A1–D20
+    const isShelf=l=>/^[A-D]\d+(\.\d+)?$/i.test(l||'');
+    const txt=p=>[p.loc,p.loc2,p.loc3,p.locCustom].filter(Boolean).join(' ').toLowerCase();
+    const sectionOf=p=>{
+      const t=txt(p);
+      if(/mechanical|compressor/.test(t))return'Mechanical Bay';
+      if(/electrical (storage )?bay|d11/.test(t))return'Electrical Bay';
+      if(isShelf(p.loc))return'Shelves A–D — bay not set';
+      if(/^cb[-\s]?\d+/i.test(p.loc||'')||/cabinet/i.test(t))return'Cabinets';
+      return'Other places';
+    };
+    const SECTIONS=[
+      ['Electrical Bay','⚡','electrical'],['Mechanical Bay','⚙️','mechanical'],
+      ['Shelves A–D — bay not set','❓',''],['Cabinets','🗄️',''],['Other places','📦','']
+    ];
+    const sec={};SECTIONS.forEach(x=>sec[x[0]]={n:0,areas:{}});
+    all.forEach(p=>{
+      const k=sectionOf(p),area=p.loc||'(no location set)';
+      sec[k].n++;sec[k].areas[area]=(sec[k].areas[area]||0)+1;
+    });
+    const nat=(x,y)=>x.localeCompare(y,undefined,{numeric:true,sensitivity:'base'});
+    const q1=v=>v.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    el.innerHTML=`<div style="font-size:13px;color:#6b7280;margin-bottom:10px">Type a location above (e.g. <strong>CB06 shelf 4</strong>) or pick a section and shelf:</div>`
+      +SECTIONS.filter(x=>sec[x[0]].n).map(([name,icon,key])=>{
+        const areas=Object.entries(sec[name].areas).sort((x,y)=>nat(x[0],y[0]));
+        return`<div style="border:1px solid #e5e7eb;border-radius:10px;margin-bottom:12px;overflow:hidden">
+          <div style="background:#f9fafb;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid #e5e7eb">
+            <div style="font-weight:700;font-size:14px">${icon} ${name} <span style="font-weight:400;color:#9ca3af;font-size:12px">${sec[name].n} part${sec[name].n!==1?'s':''}</span></div>
+            ${key?`<button onclick="setLocQuery('${key}')" style="font-size:11px;padding:3px 10px">View whole ${name.replace(' Bay','')} bay</button>`:''}
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px">${areas.map(([a,n])=>`<button onclick="setLocQuery('${q1(a)}${key?' '+key:''}')" style="font-size:12px;padding:4px 10px">${a} <span style="color:#9ca3af">(${n})</span></button>`).join('')}</div>
+        </div>`;}).join('');
     _locShown=[];return;
   }
   const matches=all.filter(p=>_locMatch(p,tokens));
