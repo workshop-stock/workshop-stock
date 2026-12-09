@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 166 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 167 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1543,7 +1543,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=166; // bump this with every deploy — version.json must be updated to match
+const APP_REV=167; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -8441,7 +8441,8 @@ function _zoneOfName(name){
   const k=_zk(name);if(!k)return null;
   const m=db.locZoneMap&&db.locZoneMap[k];
   if(m&&getZones().includes(m))return m;
-  const g=_zoneGuess(name);
+  let g=_zoneGuess(name);
+  if(g&&db.locZoneAlias&&db.locZoneAlias[g])g=db.locZoneAlias[g];   // section was renamed
   return g&&getZones().includes(g)?g:null;
 }
 const _isShelfName=l=>/^[A-D]\d+(\.\d+)?$/i.test(l||'');
@@ -8473,7 +8474,7 @@ function renderZoneSettings(){
   el.innerHTML=`
     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       ${zs.map((z,i)=>`<span style="display:inline-flex;align-items:center;gap:2px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;padding:2px 4px 2px 10px;font-size:12px;font-weight:600;color:#1e40af">${z}
-        <button onclick="moveZone(${i},-1)" style="border:none;background:none;cursor:pointer;padding:0 3px" title="Move earlier">◀</button><button onclick="moveZone(${i},1)" style="border:none;background:none;cursor:pointer;padding:0 3px" title="Move later">▶</button>
+        <button onclick="renameZone(${i})" style="border:none;background:none;cursor:pointer;padding:0 3px" title="Rename this section">✎</button><button onclick="moveZone(${i},-1)" style="border:none;background:none;cursor:pointer;padding:0 3px" title="Move earlier">◀</button><button onclick="moveZone(${i},1)" style="border:none;background:none;cursor:pointer;padding:0 3px" title="Move later">▶</button>
         <button onclick="removeZone(${i})" style="border:none;background:none;cursor:pointer;color:#991b1b;padding:0 4px" title="Delete section">✕</button></span>`).join('')}
     </div>
     <div style="display:flex;gap:8px;margin-bottom:12px"><input id="new-zone" placeholder="New section, e.g. PM5 building" style="flex:1" onkeydown="if(event.key==='Enter')addZone()"><button class="btn-green" onclick="addZone()">Add section</button></div>
@@ -8502,6 +8503,21 @@ async function addZone(){
   // new sections go before the catch-all last one
   db.locZones.splice(Math.max(db.locZones.length-1,0),0,v);
   await saveDB();renderZoneSettings();toast(`Section "${v}" added`);
+}
+async function renameZone(i){
+  const zs=[...getZones()],old=zs[i];
+  const nn=(prompt(`Rename section "${old}" to:`,old)||'').trim();
+  if(!nn||nn===old)return;
+  if(zs.some((z,j)=>j!==i&&_zk(z)===_zk(nn))){toast('A section with that name already exists','err');return;}
+  pushUndo();
+  zs[i]=nn;db.locZones=zs;
+  if(db.locZoneMap)Object.keys(db.locZoneMap).forEach(k=>{if(db.locZoneMap[k]===old)db.locZoneMap[k]=nn;});
+  if(!db.locZoneAlias)db.locZoneAlias={};
+  Object.keys(db.locZoneAlias).forEach(k=>{if(db.locZoneAlias[k]===old)db.locZoneAlias[k]=nn;});
+  if(DEFAULT_ZONES.includes(old)&&!db.locZoneAlias[old])db.locZoneAlias[old]=nn;
+  if(_locZone===old)_locZone=nn;
+  await saveDBNow();renderZoneSettings();
+  toast(`Section renamed to "${nn}"`);
 }
 async function removeZone(i){
   if(!db.locZones)db.locZones=[...DEFAULT_ZONES];
