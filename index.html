@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 168 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 169 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1543,7 +1543,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=168; // bump this with every deploy — version.json must be updated to match
+const APP_REV=169; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -8272,10 +8272,18 @@ function renderLocations(){
   if(!tokens.length&&!_locZone){
     // landing page: places grouped into sections, so Electrical Bay and Mechanical Bay each get their own A1–D20
     const SECTIONS=[...getZones().map((z,i)=>[z,['⚡','⚙️','🗄️','📦'][i]||'📍',z]),[NOBAY_ZONE,'❓','']];
-    const sec={};SECTIONS.forEach(x=>sec[x[0]]={n:0,areas:{}});
+    const sec={};SECTIONS.forEach(x=>sec[x[0]]={n:0,areas:{},shelves:{}});
+    const isCab=a=>/^cb[-\s]?\d+/i.test(a);
     all.forEach(p=>{
       const k=zoneOf(p),area=p.loc||'(no location set)';
       sec[k].n++;sec[k].areas[area]=(sec[k].areas[area]||0)+1;
+      if(isCab(area)){
+        const sh=(p.loc2||'').trim(),sk=sh.toLowerCase().replace(/\s+/g,' ');
+        const o=(sec[k].shelves[area]=sec[k].shelves[area]||{});
+        // cabinet shelves only (Shelf 1…5); a bay name stored in level 2 is not a shelf
+        const key=/shelf/i.test(sh)?sk:'(no shelf set)';
+        (o[key]=o[key]||{name:key==='(no shelf set)'?key:sh,n:0}).n++;
+      }
     });
     const nat=(x,y)=>x.localeCompare(y,undefined,{numeric:true,sensitivity:'base'});
     const q1=v=>v.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
@@ -8287,7 +8295,14 @@ function renderLocations(){
             <div style="font-weight:700;font-size:14px">${icon} ${name} <span style="font-weight:400;color:#9ca3af;font-size:12px">${sec[name].n} part${sec[name].n!==1?'s':''}</span></div>
             <button onclick="setLocZone('${q1(name)}','')" style="font-size:11px;padding:3px 10px">View all in ${name}</button>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px">${areas.map(([a,n])=>`<button onclick="setLocZone('${q1(name)}','${q1(a)}')" style="font-size:12px;padding:4px 10px">${a} <span style="color:#9ca3af">(${n})</span></button>`).join('')}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px">${areas.filter(([a])=>!sec[name].shelves[a]).map(([a,n])=>`<button onclick="setLocZone('${q1(name)}','${q1(a)}')" style="font-size:12px;padding:4px 10px">${a} <span style="color:#9ca3af">(${n})</span></button>`).join('')}</div>
+          ${areas.filter(([a])=>sec[name].shelves[a]).map(([a,n])=>{
+            const sh=Object.values(sec[name].shelves[a]).sort((x,y)=>nat(x.name,y.name));
+            return`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px 12px;border-top:1px solid #f3f4f6">
+              <button onclick="setLocZone('${q1(name)}','${q1(a)}')" style="font-size:12px;padding:4px 10px;font-weight:700;background:#eff6ff;border-color:#93c5fd">${a} <span style="color:#6b7280;font-weight:400">(${n})</span></button>
+              <span style="color:#d1d5db">›</span>
+              ${sh.map(x=>`<button onclick="setLocZone('${q1(name)}','${q1(x.name==='(no shelf set)'?a:a+' '+x.name)}')" style="font-size:12px;padding:4px 10px">${x.name} <span style="color:#9ca3af">(${x.n})</span></button>`).join('')}
+            </div>`;}).join('')}
         </div>`;}).join('');
     _locShown=[];return;
   }
@@ -8433,7 +8448,7 @@ function _zk(n){return String(n||'').toLowerCase().replace(/\s+/g,' ').trim();}
 function _zoneGuess(name){
   const t=_zk(name);if(!t)return null;
   if(/mechanical|compressor/.test(t))return'Mechanical Bay';
-  if(/electrical (storage )?bay|^d11\b/.test(t))return'Electrical Bay';
+  if(/electrical (storage )?bay|^d11\s*-/.test(t))return'Electrical Bay';
   if(/^cb[-\s]?\d+|cabinet/.test(t))return'Cabinets';
   return null;
 }
@@ -8452,9 +8467,9 @@ function _zoneOfName(name){
 const _isShelfName=l=>/^[A-D]\d+(\.\d+)?$/i.test(l||'');
 function zoneOf(p){
   // 1) a section YOU assigned wins over automatic guesses — on any level (so moving CB-08 or "Automation Lab" sticks)
-  // 2) otherwise the automatic guess; the most specific level (3rd, then 2nd, then 1st) is checked first
+  // 2) otherwise the automatic guess, checking the place itself (cabinet / shelf unit) first, then the bay
   const z=_zoneExplicit(p.loc3)||_zoneExplicit(p.loc2)||_zoneExplicit(p.loc)
-        ||_zoneOfName(p.loc3)||_zoneOfName(p.loc2)||_zoneOfName(p.loc);
+        ||_zoneOfName(p.loc)||_zoneOfName(p.loc3)||_zoneOfName(p.loc2);   // a cabinet (CB-xx) stays in Cabinets even if a bay is noted on it
   if(z)return z;
   if(_isShelfName(p.loc))return NOBAY_ZONE;
   const zs=getZones();return zs[zs.length-1];
