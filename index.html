@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 165 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 166 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -623,7 +623,7 @@ tr:hover td{background:#f9fafb}
   <div class="card">
     <div class="sec">📍 Look up a location</div>
     <p style="font-size:13px;color:#6b7280;margin-bottom:10px">Type a cabinet, shelf or box (e.g. <strong>CB06 shelf 4</strong>) to see everything stored there. You can also do a stock take on it.</p>
-    <div style="display:flex;gap:8px;margin-bottom:12px"><input id="loc-q" placeholder="e.g. CB06 shelf 4" oninput="_locGroup='';renderLocations()" style="flex:1"><button onclick="document.getElementById('loc-q').value='';_locGroup='';_stMode=false;renderLocations()" style="font-size:12px">Clear</button></div>
+    <div style="display:flex;gap:8px;margin-bottom:12px"><input id="loc-q" placeholder="e.g. CB06 shelf 4" oninput="_locGroup='';renderLocations()" style="flex:1"><button onclick="document.getElementById('loc-q').value='';_locGroup='';_locZone='';_stMode=false;renderLocations()" style="font-size:12px">Clear</button></div>
     <div id="loc-results"></div>
   </div>
 </div>
@@ -1408,6 +1408,11 @@ tr:hover td{background:#f9fafb}
 <div class="panel" id="panel-settings">
   <div class="g2" style="align-items:start">
     <div>
+      <div class="card admin-only" style="display:none;border:2px solid #3b82f6">
+        <div class="sec">🗺️ Location sections — Electrical, Mechanical, Cabinets, Other…</div>
+        <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Group your places into sections. This is how the 📍 Locations tab is laid out. Add sections (e.g. a PM5 building), assign each place to one, and merge names that are really the same place.</div>
+        <div id="zone-settings"></div>
+      </div>
       <div class="card">
         <div class="sec">Location level 1 — Areas / units</div>
         <div style="font-size:12px;color:#6b7280;margin-bottom:10px">Top-level location — e.g. <em>Shelving Unit A, Cabinet 1, Racking 1, Wall Storage</em></div>
@@ -1538,7 +1543,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=165; // bump this with every deploy — version.json must be updated to match
+const APP_REV=166; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -8238,7 +8243,7 @@ function qtCreateNewPart(){
 }
 
 // ─── LOCATIONS: look up a shelf / box and see (or stock-take) everything on it ───
-let _locGroup='',_stMode=false,_locShown=[];
+let _locGroup='',_stMode=false,_locShown=[],_locZone='';
 const _LOC_SYN={self:'shelf',selves:'shelves',shelves:'shelf',shelfs:'shelf',cab:'cabinet',cb:'cb'};
 function _locWords(p){
   const out=[];
@@ -8264,25 +8269,12 @@ function renderLocations(){
   const q=(document.getElementById('loc-q').value||'').trim().toLowerCase();
   const tokens=q.split(/\s+/).map(normalise).filter(Boolean);
   const all=Object.values(db.parts);
-  if(!tokens.length){
+  if(!tokens.length&&!_locZone){
     // landing page: places grouped into sections, so Electrical Bay and Mechanical Bay each get their own A1–D20
-    const isShelf=l=>/^[A-D]\d+(\.\d+)?$/i.test(l||'');
-    const txt=p=>[p.loc,p.loc2,p.loc3,p.locCustom].filter(Boolean).join(' ').toLowerCase();
-    const sectionOf=p=>{
-      const t=txt(p);
-      if(/mechanical|compressor/.test(t))return'Mechanical Bay';
-      if(/electrical (storage )?bay|d11/.test(t))return'Electrical Bay';
-      if(isShelf(p.loc))return'Shelves A–D — bay not set';
-      if(/^cb[-\s]?\d+/i.test(p.loc||'')||/cabinet/i.test(t))return'Cabinets';
-      return'Other places';
-    };
-    const SECTIONS=[
-      ['Electrical Bay','⚡','electrical'],['Mechanical Bay','⚙️','mechanical'],
-      ['Shelves A–D — bay not set','❓',''],['Cabinets','🗄️',''],['Other places','📦','']
-    ];
+    const SECTIONS=[...getZones().map((z,i)=>[z,['⚡','⚙️','🗄️','📦'][i]||'📍',z]),[NOBAY_ZONE,'❓','']];
     const sec={};SECTIONS.forEach(x=>sec[x[0]]={n:0,areas:{}});
     all.forEach(p=>{
-      const k=sectionOf(p),area=p.loc||'(no location set)';
+      const k=zoneOf(p),area=p.loc||'(no location set)';
       sec[k].n++;sec[k].areas[area]=(sec[k].areas[area]||0)+1;
     });
     const nat=(x,y)=>x.localeCompare(y,undefined,{numeric:true,sensitivity:'base'});
@@ -8293,13 +8285,13 @@ function renderLocations(){
         return`<div style="border:1px solid #e5e7eb;border-radius:10px;margin-bottom:12px;overflow:hidden">
           <div style="background:#f9fafb;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid #e5e7eb">
             <div style="font-weight:700;font-size:14px">${icon} ${name} <span style="font-weight:400;color:#9ca3af;font-size:12px">${sec[name].n} part${sec[name].n!==1?'s':''}</span></div>
-            ${key?`<button onclick="setLocQuery('${key}')" style="font-size:11px;padding:3px 10px">View whole ${name.replace(' Bay','')} bay</button>`:''}
+            <button onclick="setLocZone('${q1(name)}','')" style="font-size:11px;padding:3px 10px">View all in ${name}</button>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px">${areas.map(([a,n])=>`<button onclick="setLocQuery('${q1(a)}${key?' '+key:''}')" style="font-size:12px;padding:4px 10px">${a} <span style="color:#9ca3af">(${n})</span></button>`).join('')}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px">${areas.map(([a,n])=>`<button onclick="setLocZone('${q1(name)}','${q1(a)}')" style="font-size:12px;padding:4px 10px">${a} <span style="color:#9ca3af">(${n})</span></button>`).join('')}</div>
         </div>`;}).join('');
     _locShown=[];return;
   }
-  const matches=all.filter(p=>_locMatch(p,tokens));
+  const matches=all.filter(p=>(!_locZone||zoneOf(p)===_locZone)&&_locMatch(p,tokens));
   const groups={};
   matches.forEach(p=>{const k=_locKey(p);groups[k]=(groups[k]||0)+1;});
   if(_locGroup&&!groups[_locGroup])_locGroup='';
@@ -8312,6 +8304,7 @@ function renderLocations(){
     const on=_locGroup===g;
     return`<button onclick="setLocGroup(this.dataset.g)" data-g="${g.replace(/"/g,'&quot;')}" style="font-size:12px;padding:4px 10px;${on?'background:#1e3a5f;color:#fff;border-color:#1e3a5f':''}">${g} <span style="opacity:.7">(${n})</span></button>`;}).join('');
   el.innerHTML=`
+    ${_locZone?`<div style="margin-bottom:8px"><span style="display:inline-flex;align-items:center;gap:6px;background:#eff6ff;border:1px solid #93c5fd;border-radius:14px;padding:3px 6px 3px 12px;font-size:12px;font-weight:700;color:#1e40af">Section: ${_locZone} <button onclick="_locZone='';renderLocations()" style="border:none;background:none;cursor:pointer;color:#1e40af;font-size:13px">✕</button></span></div>`:''}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${chips}</div>
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px">
       <div style="font-size:13px"><strong>${shown.length}</strong> part${shown.length!==1?'s':''} · <strong>${units}</strong> unit${units!==1?'s':''} counted in stock${untracked?` · ${untracked} reorder-flag only`:''}</div>
@@ -8432,6 +8425,129 @@ async function applyLocMove(){
   await saveDBNow();
   closeLocMove();renderLocations();
   toast(`✓ ${sel.length} part${sel.length!==1?'s':''} moved to ${dest}`);
+}
+// ─── LOCATION SECTIONS (zones): Electrical Bay / Mechanical Bay / Cabinets / Other places … ───
+const DEFAULT_ZONES=['Electrical Bay','Mechanical Bay','Cabinets','Other places'];
+function getZones(){return db.locZones&&db.locZones.length?db.locZones:DEFAULT_ZONES;}
+function _zk(n){return String(n||'').toLowerCase().replace(/\s+/g,' ').trim();}
+function _zoneGuess(name){
+  const t=_zk(name);if(!t)return null;
+  if(/mechanical|compressor/.test(t))return'Mechanical Bay';
+  if(/electrical (storage )?bay|^d11\b/.test(t))return'Electrical Bay';
+  if(/^cb[-\s]?\d+|cabinet/.test(t))return'Cabinets';
+  return null;
+}
+function _zoneOfName(name){
+  const k=_zk(name);if(!k)return null;
+  const m=db.locZoneMap&&db.locZoneMap[k];
+  if(m&&getZones().includes(m))return m;
+  const g=_zoneGuess(name);
+  return g&&getZones().includes(g)?g:null;
+}
+const _isShelfName=l=>/^[A-D]\d+(\.\d+)?$/i.test(l||'');
+function zoneOf(p){
+  const z=_zoneOfName(p.loc2)||_zoneOfName(p.loc3)||_zoneOfName(p.loc);
+  if(z)return z;
+  if(_isShelfName(p.loc))return NOBAY_ZONE;
+  const zs=getZones();return zs[zs.length-1];
+}
+const NOBAY_ZONE='Shelves A–D — bay not set';
+function _locNameStats(){
+  const m={};
+  Object.values(db.parts).forEach(p=>{
+    ['loc','loc2','loc3'].forEach(f=>{
+      const n=(p[f]||'').trim();if(!n)return;
+      if(f==='loc'&&_isShelfName(n))return;           // plain shelves (A4, D11…) live inside a bay
+      const k=_zk(n);(m[k]=m[k]||{names:{},n:0}).n++;m[k].names[n]=(m[k].names[n]||0)+1;
+    });
+  });
+  return Object.entries(m).map(([k,v])=>({k,n:v.n,name:Object.entries(v.names).sort((a,b)=>b[1]-a[1])[0][0],variants:Object.keys(v.names)}));
+}
+function renderZoneSettings(){
+  const el=document.getElementById('zone-settings');if(!el)return;
+  const zs=getZones();
+  const rows=_locNameStats().sort((a,b)=>{
+    const za=zs.indexOf(_zoneOfName(a.name)),zb=zs.indexOf(_zoneOfName(b.name));
+    return(za<0?99:za)-(zb<0?99:zb)||a.name.localeCompare(b.name,undefined,{numeric:true,sensitivity:'base'});
+  });
+  el.innerHTML=`
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      ${zs.map((z,i)=>`<span style="display:inline-flex;align-items:center;gap:2px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:14px;padding:2px 4px 2px 10px;font-size:12px;font-weight:600;color:#1e40af">${z}
+        <button onclick="moveZone(${i},-1)" style="border:none;background:none;cursor:pointer;padding:0 3px" title="Move earlier">◀</button><button onclick="moveZone(${i},1)" style="border:none;background:none;cursor:pointer;padding:0 3px" title="Move later">▶</button>
+        <button onclick="removeZone(${i})" style="border:none;background:none;cursor:pointer;color:#991b1b;padding:0 4px" title="Delete section">✕</button></span>`).join('')}
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:12px"><input id="new-zone" placeholder="New section, e.g. PM5 building" style="flex:1" onkeydown="if(event.key==='Enter')addZone()"><button class="btn-green" onclick="addZone()">Add section</button></div>
+    <div style="font-size:12px;color:#6b7280;margin-bottom:6px">Choose which section each place belongs to. Tick names that are really the <strong>same place</strong> and press Merge.</div>
+    <div style="max-height:340px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px">
+    ${rows.map(r=>{
+      const cur=_zoneOfName(r.name);
+      return`<div style="display:grid;grid-template-columns:24px 1fr 170px;gap:8px;align-items:center;padding:5px 10px;border-bottom:1px solid #f3f4f6">
+        <input type="checkbox" class="zn-ck" data-k="${r.k.replace(/"/g,'&quot;')}">
+        <div style="font-size:13px">${r.name} <span style="color:#9ca3af;font-size:11px">(${r.n})${r.variants.length>1?' · '+r.variants.length+' spellings':''}</span></div>
+        <select data-k="${r.k.replace(/"/g,'&quot;')}" onchange="setZoneFor(this.dataset.k,this.value)" style="font-size:12px">
+          <option value="">${cur?'(auto)':'— not set —'}</option>${zs.map(z=>`<option${(db.locZoneMap&&db.locZoneMap[r.k]===z)?' selected':''}>${z}</option>`).join('')}
+        </select></div>`;}).join('')}
+    </div>
+    <div style="margin-top:10px"><button onclick="mergeTickedLocNames()" class="btn-blue" style="font-weight:700">🔗 Merge ticked names into one…</button></div>`;
+}
+async function setZoneFor(k,z){
+  if(!db.locZoneMap)db.locZoneMap={};
+  if(z)db.locZoneMap[k]=z;else delete db.locZoneMap[k];
+  await saveDB();renderZoneSettings();
+}
+async function addZone(){
+  const v=(document.getElementById('new-zone').value||'').trim();if(!v)return;
+  if(!db.locZones)db.locZones=[...DEFAULT_ZONES];
+  if(db.locZones.some(z=>_zk(z)===_zk(v))){toast('Already exists','err');return;}
+  // new sections go before the catch-all last one
+  db.locZones.splice(Math.max(db.locZones.length-1,0),0,v);
+  await saveDB();renderZoneSettings();toast(`Section "${v}" added`);
+}
+async function removeZone(i){
+  if(!db.locZones)db.locZones=[...DEFAULT_ZONES];
+  const z=db.locZones[i];
+  if(db.locZones.length<=1){toast('Keep at least one section','err');return;}
+  if(!confirm(`Delete section "${z}"? Places in it fall back to automatic.`))return;
+  db.locZones.splice(i,1);
+  Object.keys(db.locZoneMap||{}).forEach(k=>{if(db.locZoneMap[k]===z)delete db.locZoneMap[k];});
+  await saveDB();renderZoneSettings();
+}
+async function moveZone(i,d){
+  if(!db.locZones)db.locZones=[...DEFAULT_ZONES];
+  const j=i+d;if(j<0||j>=db.locZones.length)return;
+  [db.locZones[i],db.locZones[j]]=[db.locZones[j],db.locZones[i]];
+  await saveDB();renderZoneSettings();
+}
+async function mergeTickedLocNames(){
+  const keys=[...document.querySelectorAll('.zn-ck:checked')].map(c=>c.dataset.k);
+  if(keys.length<2){toast('Tick at least two names that are the same place','err');return;}
+  const stats=_locNameStats().filter(r=>keys.includes(r.k));
+  const best=stats.sort((a,b)=>b.n-a.n)[0].name;
+  const target=(prompt(`These will all become ONE name on every part:\n\n${stats.map(r=>'• '+r.name+' ('+r.n+')').join('\n')}\n\nName to keep:`,best)||'').trim();
+  if(!target)return;
+  pushUndo();
+  const kset=new Set(keys);let changed=0;
+  Object.values(db.parts).forEach(p=>['loc','loc2','loc3'].forEach(f=>{
+    if(p[f]&&kset.has(_zk(p[f]))&&p[f]!==target){p[f]=target;changed++;}
+  }));
+  ['locAreas','locSections','locContainers'].forEach(key=>{
+    if(!db[key])return;
+    const out=[];db[key].forEach(n=>{const v=kset.has(_zk(n))?target:n;if(!out.some(o=>_zk(o)===_zk(v)))out.push(v);});
+    db[key]=out;
+  });
+  // keep a section if any of the merged names had one
+  if(!db.locZoneMap)db.locZoneMap={};
+  const z=keys.map(k=>db.locZoneMap[k]).find(Boolean);
+  keys.forEach(k=>delete db.locZoneMap[k]);
+  if(z)db.locZoneMap[_zk(target)]=z;
+  addEventHist('LOCMERGE',`Merged ${keys.length} location names into "${target}"`,`${changed} part fields updated`);
+  await saveDBNow();populateLocDropdowns();renderZoneSettings();
+  toast(`✓ Merged into "${target}" — ${changed} part field${changed!==1?'s':''} updated`);
+}
+function setLocZone(zone,area){
+  _locZone=zone;_locGroup='';
+  document.getElementById('loc-q').value=area||'';
+  renderLocations();
 }
 async function updateQuoteCoField(qtId,coIdx,field,val){
   const co=db.quotes[qtId].companies[coIdx];
@@ -9155,6 +9271,7 @@ function renderSettings(){
   document.getElementById('s-bin').value=cfg.binId||'';
   const binDisplay=document.getElementById('current-bin-display');
   if(binDisplay)binDisplay.textContent=cfg.binId||'not set';
+  renderZoneSettings();
   renderLocList('loc-areas-list',getLocAreas(),'area');
   renderLocList('loc-sections-list',getLocSections(),'section');
   renderLocList('loc-containers-list',getLocContainers(),'container');
