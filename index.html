@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 169 — Firebase</div>
+        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 170 — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1161,6 +1161,7 @@ tr:hover td{background:#f9fafb}
         <span style="font-size:11px;color:#9ca3af">Fills quotation number and adds the lines automatically</span>
       </div>
       <div class="sec">Items on this PO (<span id="npo-count">0</span>)</div>
+      <div style="margin-bottom:8px"><button onclick="emailSupplierFromNewPO()" style="font-size:12px;background:#f0fdf4;color:#166534;border-color:#86efac;font-weight:600">✉ Email supplier for a quotation / order</button> <span style="font-size:11px;color:#9ca3af">Uses the supplier and items below</span></div>
       <div id="npo-items-list" style="margin-bottom:16px"></div>
 
       <button onclick="createNewPO()" class="btn-green" style="font-size:15px;padding:12px;font-weight:700;width:100%">✓ Create purchase order</button>
@@ -1543,7 +1544,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=169; // bump this with every deploy — version.json must be updated to match
+const APP_REV=170; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -5954,6 +5955,7 @@ function renderDelHist(){
         </div>
         <div style="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap;flex-shrink:0">
           ${d.status!=='complete'?`<button onclick="showDelivery(db.deliveries.find(x=>x.id==='${d.id}'))" class="btn-green" style="font-size:12px;padding:4px 10px">✓ Check in items</button>`:''}
+          <button onclick="emailSupplierFromDelivery('${d.id}')" style="font-size:12px;padding:4px 10px;background:#f0fdf4;color:#166534;border-color:#86efac;font-weight:600" title="Email the supplier — quotation, order or chase">✉ Email supplier</button>
           <button onclick="toggleDelDetail('${d.id}')" style="font-size:12px;padding:4px 10px" class="btn-blue">▼ Details</button>
           ${!d.po?`<button onclick="promptAddPO('${d.id}')" class="btn-amber" style="font-size:12px;padding:4px 8px">+ PO</button>`:`<button onclick="promptAddPO('${d.id}')" style="font-size:12px;padding:4px 8px">Edit PO</button>`}
           <button onclick="deleteDeliveryRecord('${d.id}')" class="btn-red" style="font-size:12px;padding:4px 8px">🗑 Delete</button>
@@ -6044,6 +6046,7 @@ function renderDelHist(){
         <div style="font-size:11px;color:#9ca3af;margin-top:8px">
           Created ${d.created}
           ${d.confirmed?' · Last check-in: '+d.confirmed:''}
+          ${(d.emailLog&&d.emailLog.length)?' · ✉ Last emailed: '+d.emailLog[d.emailLog.length-1].kind+' '+d.emailLog[d.emailLog.length-1].ts:''}
         </div>
       </div>
     </div>`;
@@ -8587,6 +8590,136 @@ function setLocZone(zone,area){
   document.getElementById('loc-q').value=area||'';
   renderLocations();
 }
+// ─── EMAIL THE SUPPLIER: quotation request / order / delivery chase (from a new PO or an existing delivery) ───
+let _sm2=null;
+function _supEmails(name){
+  const s=findSupplierByName(name);
+  if(!s)return'';
+  const list=[s.email,...(s.contacts||[]).map(c=>c.email)].map(x=>(x||'').trim()).filter(Boolean);
+  return[...new Set(list)].join(', ');
+}
+function _supPartNo(code,supName){
+  const p=db.parts[code];if(!p)return'';
+  const sn=(supName||'').trim().toLowerCase();
+  const alt=(p.altSuppliers||[]).find(a=>(a.sup||'').trim().toLowerCase()===sn&&a.partNo);
+  if(alt)return alt.partNo;
+  if(sn&&(p.sup||'').trim().toLowerCase()===sn&&p.supPartNo)return p.supPartNo;
+  return'';
+}
+function emailSupplierFromNewPO(){
+  if(!npoItems.length){toast('Add at least one item first','err');return;}
+  _openSupplierMail({
+    delId:null,
+    supplier:(document.getElementById('npo-sup').value||'').trim(),
+    name:(document.getElementById('npo-name').value||'').trim(),
+    po:(document.getElementById('npo-po').value||'').trim(),
+    quoteRef:(document.getElementById('npo-quote').value||'').trim(),
+    assign:(document.getElementById('npo-assign').value||'').trim(),
+    due:document.getElementById('npo-due').value||'',
+    items:npoItems.map(i=>({code:i.code,name:i.name,qty:i.qty,outstanding:i.qty}))
+  },'quote');
+}
+function emailSupplierFromDelivery(delId){
+  const d=db.deliveries.find(x=>x.id===delId);if(!d)return;
+  const items=d.items.map(i=>({code:i.code,name:i.name,qty:i.expected||0,outstanding:Math.max((i.expected||0)-(i.alreadyReceived||0),0)}));
+  _openSupplierMail({delId,supplier:d.supplier||'',name:d.bomName||'',po:d.po||'',quoteRef:d.quoteRef||'',assign:d.assignTo||'',due:d.dueDate||'',items},
+    d.po?'order':'quote');
+}
+function _smBuild(kind){
+  const c=_sm2.ctx;
+  const incOutstanding=kind==='chase';
+  const items=c.items.filter(i=>!incOutstanding||i.outstanding>0);
+  const line=i=>{
+    const sn=_supPartNo(i.code,c.supplier);
+    const q=incOutstanding?i.outstanding:i.qty;
+    return`  • ${i.name} (${i.code})${sn?' — your ref: '+sn:''} — Qty: ${q}`;
+  };
+  const who=c.supplier||'team';
+  const me=currentUser?currentUser.name:'';
+  const refBits=[c.po?'Our PO number: '+c.po:'',c.quoteRef?'Quotation number: '+c.quoteRef:'',c.name?'Our reference: '+c.name:'',c.assign?'For: '+c.assign:''].filter(Boolean);
+  const refs=refBits.length?refBits.join('\n')+'\n\n':'';
+  const sign=`Kind regards,\n${me}`;
+  if(kind==='quote')return{
+    subject:`Request for Quotation${c.quoteRef?' — '+c.quoteRef:(c.name?' — '+c.name:'')}`,
+    body:`Dear ${who},\n\nCould you please provide a quotation for the following items:\n\n${items.map(line).join('\n')}\n\nPlease include unit price, availability / lead time, and your quotation number in your reply.\n\n${refs}${sign}`
+  };
+  if(kind==='order')return{
+    subject:`Purchase Order${c.po?' '+c.po:''}${c.name?' — '+c.name:''}`,
+    body:`Dear ${who},\n\nPlease find our order for the following items:\n\n${items.map(line).join('\n')}\n\n${refs}${c.due?'Required by: '+c.due+'\n\n':''}Please confirm receipt of this order and your expected delivery date.\n\n${sign}`
+  };
+  return{
+    subject:`Delivery update request${c.po?' — PO '+c.po:''}${c.name?' — '+c.name:''}`,
+    body:`Dear ${who},\n\nCould you please give us an update on the delivery of the outstanding items below:\n\n${items.map(line).join('\n')}\n\n${refs}Please confirm the expected delivery date.\n\n${sign}`
+  };
+}
+function _openSupplierMail(ctx,kind){
+  _sm2={ctx,kind};
+  let m=document.getElementById('sm2-modal');
+  if(m)m.remove();
+  m=document.createElement('div');m.id='sm2-modal';
+  m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px';
+  const hasOut=ctx.items.some(i=>i.outstanding>0)&&ctx.delId;
+  m.innerHTML=`<div style="background:#fff;border-radius:12px;padding:22px;max-width:660px;width:100%;max-height:92vh;overflow-y:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div style="font-weight:700;font-size:15px">✉ Email supplier${ctx.supplier?' — '+ctx.supplier.replace(/</g,'&lt;'):''}</div>
+      <button onclick="document.getElementById('sm2-modal').remove()" style="font-size:18px;border:none;background:none;cursor:pointer;color:#6b7280">&times;</button>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+      <button id="sm2-k-quote" onclick="_smKind('quote')" style="font-size:12px">📋 Quotation request</button>
+      <button id="sm2-k-order" onclick="_smKind('order')" style="font-size:12px">🛒 Place order (PO)</button>
+      ${hasOut?'<button id="sm2-k-chase" onclick="_smKind(\'chase\')" style="font-size:12px">⏰ Chase outstanding delivery</button>':''}
+    </div>
+    <div style="margin-bottom:8px"><label>To <span style="font-weight:400;color:#9ca3af">(all the supplier's saved emails)</span></label><input id="sm2-to" style="font-size:13px" placeholder="No email saved for this supplier — type one in"></div>
+    <div style="margin-bottom:8px"><label>Subject</label><input id="sm2-sub" style="font-size:13px"></div>
+    <div style="margin-bottom:10px"><label>Message</label><textarea id="sm2-body" rows="13" style="font-size:13px;font-family:monospace"></textarea></div>
+    <div id="sm2-warn" style="display:none;font-size:11px;color:#92400e;margin-bottom:8px">Long email — if your email app cuts it off, use <strong>Copy</strong> and paste it in.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button onclick="_smOpenClient()" class="btn-blue" style="flex:1;font-weight:700">Open in email app</button>
+      <button onclick="_smCopy(this)" style="flex:1">Copy message</button>
+      <button onclick="document.getElementById('sm2-modal').remove()">Close</button>
+    </div>
+    ${ctx.delId?(()=>{const d=db.deliveries.find(x=>x.id===ctx.delId);const l=(d&&d.emailLog)||[];return l.length?`<div style="margin-top:12px;font-size:11px;color:#6b7280;border-top:1px solid #f3f4f6;padding-top:8px"><strong>Already emailed:</strong> ${l.slice(-5).reverse().map(e=>`${e.kind} · ${e.ts} · ${e.by}`).join(' &nbsp;|&nbsp; ')}</div>`:'';})():''}
+  </div>`;
+  document.body.appendChild(m);
+  const sup=ctx.supplier;
+  document.getElementById('sm2-to').value=_supEmails(sup);
+  _smKind(kind);
+}
+function _smKind(kind){
+  _sm2.kind=kind;
+  const b=_smBuild(kind);
+  document.getElementById('sm2-sub').value=b.subject;
+  document.getElementById('sm2-body').value=b.body;
+  ['quote','order','chase'].forEach(k=>{
+    const el=document.getElementById('sm2-k-'+k);
+    if(el){el.className=k===kind?'btn-blue':'';el.style.fontSize='12px';}
+  });
+}
+function _smMailto(){
+  const to=document.getElementById('sm2-to').value.trim();
+  return`mailto:${to}?subject=${encodeURIComponent(document.getElementById('sm2-sub').value)}&body=${encodeURIComponent(document.getElementById('sm2-body').value)}`;
+}
+async function _smLog(){
+  const c=_sm2.ctx,label={quote:'Quotation request',order:'Order',chase:'Delivery chase'}[_sm2.kind];
+  addEventHist('EMAIL_SUPPLIER',`Emailed ${c.supplier||'supplier'}: ${label}`,c.po?'PO '+c.po:(c.name||''));
+  if(c.delId){
+    const d=db.deliveries.find(x=>x.id===c.delId);
+    if(d){(d.emailLog=d.emailLog||[]).push({kind:label,ts:nowDT(),by:currentUser?currentUser.name:'',to:document.getElementById('sm2-to').value.trim()});}
+  }
+  await saveDB();
+  if(c.delId)renderDelHist();
+}
+function _smOpenClient(){
+  const url=_smMailto();
+  if(url.length>1900)document.getElementById('sm2-warn').style.display='block';
+  _smLog();
+  window.location.href=url;
+}
+function _smCopy(btn){
+  const t=`To: ${document.getElementById('sm2-to').value}\nSubject: ${document.getElementById('sm2-sub').value}\n\n${document.getElementById('sm2-body').value}`;
+  navigator.clipboard.writeText(t).then(()=>{btn.textContent='Copied!';setTimeout(()=>btn.textContent='Copy message',2000);_smLog();});
+}
+
 async function updateQuoteCoField(qtId,coIdx,field,val){
   const co=db.quotes[qtId].companies[coIdx];
   if(!co)return;
