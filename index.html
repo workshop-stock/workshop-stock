@@ -329,7 +329,7 @@ tr:hover td{background:#f9fafb}
       <div>
         <div style="color:#fff;font-size:16px;font-weight:700">Workshop Stock Control</div>
         <div style="color:#93c5fd;font-size:12px;margin-top:2px">Electrical &bull; PLC &bull; HMI &bull; Automation</div>
-        <div style="color:#86efac;font-size:11px;margin-top:2px">Rev 170 — Firebase</div>
+        <div id="app-rev-label" style="color:#86efac;font-size:11px;margin-top:2px">Rev — Firebase</div>
         <div id="active-users-dash" style="font-size:11px;color:#86efac;margin-top:3px"></div>
       </div>
     </div>
@@ -1544,7 +1544,8 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=171; // bump this with every deploy — version.json must be updated to match
+const APP_REV=172; // bump this with every deploy — version.json must be updated to match
+(function(){const e=document.getElementById('app-rev-label');if(e)e.textContent='Rev '+APP_REV+' — Firebase';})();
 
 let fbdb = null;
 let DATA_REF = null;
