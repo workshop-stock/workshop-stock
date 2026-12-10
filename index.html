@@ -1544,7 +1544,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=172; // bump this with every deploy — version.json must be updated to match
+const APP_REV=173; // bump this with every deploy — version.json must be updated to match
 (function(){const e=document.getElementById('app-rev-label');if(e)e.textContent='Rev '+APP_REV+' — Firebase';})();
 
 let fbdb = null;
@@ -2406,6 +2406,11 @@ function findPartCandidates(v,limit){
     if(wordMatches(v.trim(),partHaystack(p)))fuzzy.push(p);
   });
   fuzzy.sort((a,b)=>a.name.localeCompare(b.name));
+  if(!exact.length&&!prefix.length&&!fuzzy.length&&vn.length>=4){
+    // nothing found — allow a one-letter slip in the typing ("sevro" -> "servo")
+    Object.values(db.parts).forEach(p=>{if(partFilter(p,v.trim(),'','','',true))fuzzy.push(p);});
+    fuzzy.sort((a,b)=>a.name.localeCompare(b.name));
+  }
   return[...exact,...prefix,...fuzzy].slice(0,limit);
 }
 
@@ -3804,6 +3809,12 @@ function fuzzyWordMatches(w,hay){
   if(w.length<4)return false;
   return hay.split(/[^a-z0-9]+/).some(t=>t.length>=3&&_editLe1(w,t));
 }
+// Strict search first; if that finds nothing, retry allowing a one-letter slip ("sevro" -> "servo").
+function pfList(list,q,cat,brand,volt){
+  const r=list.filter(p=>partFilter(p,q,cat,brand,volt));
+  if(r.length||!q)return r;
+  return list.filter(p=>partFilter(p,q,cat,brand,volt,true));
+}
 function partFilter(p, q, cat, brand, volt, fuzzy){
   if(!q&&!cat&&!brand&&!volt)return true;
   if(cat&&p.cat!==cat)return false;
@@ -4600,7 +4611,7 @@ function bomSug(){
   const q=document.getElementById('bom-q').value.trim();
   const el=document.getElementById('bom-sug');
   if(!q){el.innerHTML='';return;}
-  const res=Object.values(db.parts).filter(p=>partFilter(p,q,'','','')).slice(0,10);
+  const res=pfList(Object.values(db.parts),q,'','','').slice(0,10);
   if(!res.length){el.innerHTML='<div style="font-size:12px;color:#9ca3af;padding:6px 0">No parts found — try different words or check spelling</div>';return;}
   el.innerHTML=`<div class="sug-wrap">${res.map(p=>`<div class="sug-item" onclick="addToBOM('${p.code}')">
     <div><span style="font-weight:600">${p.name}</span> <span style="font-size:11px;color:#9ca3af">${p.code}${p.mfrno?' | '+p.mfrno:''}</span></div>
@@ -4788,7 +4799,7 @@ function renderLinkAliasResults(){
   if(!el)return;
   if(!q){el.innerHTML='<div style="color:#9ca3af;font-size:13px;padding:8px 0">Type to search…</div>';return;}
   const qn=normalise(q);
-  let res=Object.values(db.parts).filter(p=>partFilter(p,q,'','',''));
+  let res=pfList(Object.values(db.parts),q,'','','');
   // Also catch cases where the typed text is a longer code with something appended (e.g. a BOM
   // code with cable length tacked on) that starts with an existing stock part's code — the normal
   // word-search above only checks the reverse direction, so this fills that gap.
@@ -6485,7 +6496,7 @@ function renderAmSearchResults(){
     el.innerHTML='<div style="color:#9ca3af;font-size:13px;padding:14px;text-align:center">Type to search, or use the category/brand filters</div>';
     return;
   }
-  const list=Object.values(db.parts).filter(p=>partFilter(p,q,cat,brand,'')).sort((a,b)=>a.name.localeCompare(b.name)).slice(0,30);
+  const list=pfList(Object.values(db.parts),q,cat,brand,'').sort((a,b)=>a.name.localeCompare(b.name)).slice(0,30);
   if(!list.length){el.innerHTML='<div style="color:#9ca3af;font-size:13px;padding:14px;text-align:center">No parts match</div>';return;}
   el.innerHTML=list.map(p=>{
     const allocQty=(db.allocations||[]).filter(a=>a.code===p.code&&a.status!=='released').reduce((s,a)=>s+a.qty,0);
@@ -7012,7 +7023,7 @@ function renderNewPOResults(){
   else if(npoFilter==='most')list=list.filter(p=>getPartUsage(p.code).useCount>0).sort((a,b)=>getPartUsage(b.code).useCount-getPartUsage(a.code).useCount);
   else if(npoFilter==='standard')list=list.filter(p=>p.standardised);
 
-  list=list.filter(p=>partFilter(p,q,cat,brand,''));
+  list=pfList(list,q,cat,brand,'');
   if(npoFilter!=='most')list=list.sort((a,b)=>a.name.localeCompare(b.name));
   list=list.slice(0,40);
 
@@ -7262,7 +7273,7 @@ function renderOrderAddResults(){
     list=list.filter(p=>getPartUsage(p.code).useCount===0);
   }
 
-  if(q)list=list.filter(p=>partFilter(p,q,'','',''));
+  if(q)list=pfList(list,q,'','','');
 
   if(oaFilter!=='most')list=list.sort((a,b)=>a.name.localeCompare(b.name));
 
@@ -7605,7 +7616,7 @@ function renderQtSearchResults(){
   if(qtSearchFilter==='low')list=list.filter(p=>isFlagged(p)||(isTracked(p)&&p.qty<=p.min));
   else if(qtSearchFilter==='most')list=list.filter(p=>getPartUsage(p.code).useCount>0).sort((a,b)=>getPartUsage(b.code).useCount-getPartUsage(a.code).useCount);
 
-  list=list.filter(p=>partFilter(p,q,cat,brand,''));
+  list=pfList(list,q,cat,brand,'');
   if(qtSearchFilter!=='most')list=list.sort((a,b)=>a.name.localeCompare(b.name));
   list=list.slice(0,30);
 
@@ -9102,7 +9113,7 @@ function renderCIBrowse(){
   const cat=(document.getElementById('ci-browse-cat')||{value:''}).value;
   const brand=(document.getElementById('ci-browse-brand')||{value:''}).value;
   const volt=(document.getElementById('ci-browse-volt')||{value:''}).value;
-  const res=Object.values(db.parts).filter(p=>partFilter(p,q,cat,brand,volt))
+  const res=pfList(Object.values(db.parts),q,cat,brand,volt)
     .sort((a,b)=>a.cat.localeCompare(b.cat)||a.name.localeCompare(b.name));
   const el=document.getElementById('ci-browse-list');
   if(!el)return;
@@ -9138,7 +9149,7 @@ function renderCOBrowse(){
   const cat=(document.getElementById('co-browse-cat')||{value:''}).value;
   const brand=(document.getElementById('co-browse-brand')||{value:''}).value;
   const volt=(document.getElementById('co-browse-volt')||{value:''}).value;
-  const res=Object.values(db.parts).filter(p=>partFilter(p,q,cat,brand,volt))
+  const res=pfList(Object.values(db.parts),q,cat,brand,volt)
     .sort((a,b)=>a.cat.localeCompare(b.cat)||a.name.localeCompare(b.name));
   const el=document.getElementById('co-browse-list');
   if(!el)return;
@@ -9936,7 +9947,7 @@ function renderSL(){
   const cat=document.getElementById('slcat').value;
   const brand=(document.getElementById('slbrand')||{value:''}).value;
   const volt=(document.getElementById('slvolt')||{value:''}).value;
-  const res=Object.values(db.parts).filter(p=>partFilter(p,q,cat,brand,volt)).sort((a,b)=>a.name.localeCompare(b.name));
+  const res=pfList(Object.values(db.parts),q,cat,brand,volt).sort((a,b)=>a.name.localeCompare(b.name));
   const el=document.getElementById('sl-table');
   if(!res.length){el.innerHTML='<div style="color:#9ca3af;font-size:13px">No parts found</div>';return;}
   el.innerHTML=`<div style="overflow-x:auto"><table>
