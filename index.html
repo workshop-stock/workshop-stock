@@ -1544,7 +1544,7 @@ tr:hover td{background:#f9fafb}
 <div id="toast" class="toast"></div>
 
 <script>
-const APP_REV=170; // bump this with every deploy — version.json must be updated to match
+const APP_REV=171; // bump this with every deploy — version.json must be updated to match
 
 let fbdb = null;
 let DATA_REF = null;
@@ -2378,10 +2378,18 @@ function findPart(v){
 }
 
 // ─── FIX: multi-match candidate lookup (replaces single-guess .find() in scans) ───
+// A part picked from a list/row is looked up by its exact stock key. Several parts can share the same
+// normalised code (e.g. "SERVO DRIVE", "Servo Drive", "SERVO Drive"), so searching on the code again
+// would give the list back instead of the part that was picked.
+let _exactCode=null;
 function findPartCandidates(v,limit){
   limit=limit||8;
   const vn=normalise(v);
-  if(!vn)return[];
+  if(!vn){_exactCode=null;return[];}
+  if(_exactCode!==null){
+    const fp=db.parts[_exactCode];_exactCode=null;
+    if(fp&&normalise(fp.code)===vn)return[fp];
+  }
   // An exact internal part number is unambiguous — picking a part from the list re-runs the lookup with
   // its code, and without this it could match the same part plus loose word matches and loop forever.
   const byCode=Object.values(db.parts).filter(p=>normalise(p.code)===vn);
@@ -2407,7 +2415,7 @@ function renderMultiMatchPicker(containerEl,v,cands,pickFnName){
       ${cands.length} part${cands.length!==1?'s':''} match "${v}" — select the correct one${cands.length>=15?' (or add more words to narrow it down)':''}:
     </div>
     <div style="max-height:340px;overflow-y:auto">
-    ${cands.map(p=>`<div onclick="${pickFnName}('${p.code}')"
+    ${cands.map(p=>`<div onclick="${pickFnName}(decodeURIComponent('${encodeURIComponent(p.code)}'))"
       style="display:flex;align-items:center;gap:10px;padding:6px 8px;cursor:pointer;border-radius:6px;border-bottom:1px solid #fef3c7"
       onmouseover="this.style.background='#fef3c7'" onmouseout="this.style.background='transparent'">
       ${partImgHtml(p,36)}
@@ -2417,9 +2425,9 @@ function renderMultiMatchPicker(containerEl,v,cands,pickFnName){
     </div>
   </div>`;
 }
-function ciPickMatch(code){document.getElementById('ci-scan').value=code;ciLook();}
-function coPickMatch(code){document.getElementById('co-scan').value=code;coLook();}
-function coBasketPickMatch(code){document.getElementById('co-scan').value=code;coLook();}
+function ciPickMatch(code){document.getElementById('ci-scan').value=code;_exactCode=code;ciLook();}
+function coPickMatch(code){document.getElementById('co-scan').value=code;_exactCode=code;coLook();}
+function coBasketPickMatch(code){document.getElementById('co-scan').value=code;_exactCode=code;coLook();}
 // ─── END FIX ───
 
 const AudioCtx=window.AudioContext||window.webkitAudioContext;
@@ -3776,7 +3784,26 @@ function wordMatches(word, haystack){
   return false;
 }
 
-function partFilter(p, q, cat, brand, volt){
+// One-letter slip / swapped letters ("sevro" for "servo") — used only when a search finds nothing.
+function _editLe1(a,b){
+  if(a===b)return true;
+  const la=a.length,lb=b.length;
+  if(Math.abs(la-lb)>1)return false;
+  if(la===lb){
+    let i=0;while(i<la&&a[i]===b[i])i++;
+    if(i===la)return true;
+    if(a.slice(i+1)===b.slice(i+1))return true;
+    return i+1<la&&a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2);
+  }
+  const sh=la<lb?a:b,lg=la<lb?b:a;
+  let i=0;while(i<sh.length&&sh[i]===lg[i])i++;
+  return sh.slice(i)===lg.slice(i+1);
+}
+function fuzzyWordMatches(w,hay){
+  if(w.length<4)return false;
+  return hay.split(/[^a-z0-9]+/).some(t=>t.length>=3&&_editLe1(w,t));
+}
+function partFilter(p, q, cat, brand, volt, fuzzy){
   if(!q&&!cat&&!brand&&!volt)return true;
   if(cat&&p.cat!==cat)return false;
   if(brand&&(p.mfr||'').toLowerCase()!==brand.toLowerCase())return false;
@@ -3784,7 +3811,7 @@ function partFilter(p, q, cat, brand, volt){
   if(!q)return true;
   const hay=partHaystack(p);
   const words=q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return words.every(w=>wordMatches(w, hay));
+  return words.every(w=>wordMatches(w, hay)||(fuzzy&&fuzzyWordMatches(w,hay)));
 }
 
 // Catches the "BOM/search text is a stock code plus something extra tacked on the end" pattern —
@@ -3831,8 +3858,8 @@ function doSearch(){
   if(!total){el.innerHTML='<div style="color:#9ca3af;font-size:13px;padding:8px 0">No parts in catalogue yet — use Add Part to get started.</div>';return;}
   const prevScrollBox=el.querySelector('.s-results-scroll');
   const prevScroll=prevScrollBox?prevScrollBox.scrollTop:0;
-  const res=Object.values(db.parts).filter(p=>{
-    if(!partFilter(p,q,cat,brand,volt))return false;
+  const runFilter=fz=>Object.values(db.parts).filter(p=>{
+    if(!partFilter(p,q,cat,brand,volt,fz))return false;
     if(standardOnly&&!p.standardised)return false;
     if(loc){
       const allLocs=[p.loc,p.loc2,p.loc3].filter(Boolean).join(' ');
@@ -3840,8 +3867,10 @@ function doSearch(){
     }
     return true;
   }).sort((a,b)=>a.name.localeCompare(b.name));
+  let res=runFilter(false),fuzzyUsed=false;
+  if(!res.length&&q){res=runFilter(true);fuzzyUsed=res.length>0;}
   const closeRes=(q&&!standardOnly)?closeCodeMatches(q,res.map(p=>p.code),5):[];
-  const hint=q?`${res.length} of ${total} parts match "<strong>${q}</strong>"${standardOnly?' · ⭐ standardised only':''}`:`Showing ${standardOnly?'standardised parts':'all '+total+' parts'}${standardOnly?'':' — type anything to filter'}`;
+  const hint=q?`${res.length} of ${total} parts match "<strong>${q}</strong>"${fuzzyUsed?' — <span style="color:#92400e;font-weight:600">no exact spelling found, showing close spellings</span>':''}${standardOnly?' · ⭐ standardised only':''}`:`Showing ${standardOnly?'standardised parts':'all '+total+' parts'}${standardOnly?'':' — type anything to filter'}`;
   const rowHtml=(p,isClose)=>`<tr style="${isClose?'background:#fffbeb':isFlagged(p)?'background:#fff5f5':''}">
       ${sBulkMode?`<td style="padding:6px 0 6px 6px"><input type="checkbox" class="s-bulk-chk" value="${p.code}" onchange="updateSBulkBar()" style="width:15px;height:15px"></td>`:''}
       <td style="padding:6px">${partImgHtml(p,48)}</td>
@@ -3900,7 +3929,7 @@ async function bulkSetStandardised(val){
   doSearch();
   toast(`${codes.length} part${codes.length!==1?'s':''} ${val?'marked':'unmarked'} as standardised`);
 }
-function prefillCI(code){go('checkin');document.getElementById('ci-scan').value=code;ciLook();}
+function prefillCI(code){go('checkin');document.getElementById('ci-scan').value=code;_exactCode=code;ciLook();}
 function showPartHistory(code){
   const p=db.parts[code];if(!p)return;
   const purchHist=p.purchaseHist||[];
@@ -8381,7 +8410,7 @@ function locCheckout(i){
   const p=_locShown[i];if(!p)return;
   go('checkout');
   const inp=document.getElementById('co-scan');
-  if(inp){inp.value=p.code;coLook();}
+  if(inp){inp.value=p.code;_exactCode=p.code;coLook();}
 }
 function locCheckoutSelected(){
   const sel=_locSelected();if(!sel.length)return;
@@ -9096,6 +9125,7 @@ function renderCIBrowse(){
 
 function browseAddToCheckin(code){
   document.getElementById('ci-scan').value=code;
+  _exactCode=code;
   ciLook();
   const r=document.getElementById('ci-result');
   if(r)r.scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -9135,7 +9165,7 @@ function browseAddToCheckout(code){
     const activeAllocs=(db.allocations||[]).filter(a=>a.code===code&&a.status!=='released');
     const allocQty=activeAllocs.reduce((s,a)=>s+a.qty,0);
     if(allocQty>0){
-      document.getElementById('co-scan').value=code;coLook();
+      document.getElementById('co-scan').value=code;_exactCode=code;coLook();
       return;
     }
     const ex=basket.find(b=>b.code===code);
@@ -9144,7 +9174,7 @@ function browseAddToCheckout(code){
     if(ex){ex.qty++;}else{basket.push({code,name:p.name,qty:1,loc:p.loc,inStock:p.qty});}
     renderBasket();toast(`Added ${p.name} to basket`);
   }else{
-    document.getElementById('co-scan').value=code;coLook();
+    document.getElementById('co-scan').value=code;_exactCode=code;coLook();
   }
 }
 
